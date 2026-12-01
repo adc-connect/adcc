@@ -274,8 +274,9 @@ class LazyMp(GroundState):
         assert level >= 0
         if level == 0:
             # Sum of orbital energies ...
-            return self.reference_state.nuclear_repulsion_energy + np.einsum(
-                "i->", self.reference_state.foo.diagonal().to_ndarray()
+            return self.reference_state.nuclear_repulsion_energy + sum(
+                float(np.einsum("i->", self.reference_state.fock(ss + ss).diagonal().to_ndarray()))
+                for ss in self.mospaces.subspaces_occupied
             )
 
         # Accumulator for all energy terms

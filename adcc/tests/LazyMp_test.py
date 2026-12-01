@@ -94,6 +94,12 @@ class TestLazyMp:
     #
     # Generic
     #
+    @pytest.mark.parametrize("system", ["h2o_sto3g", "cn_sto3g"])
+    @pytest.mark.parametrize("case", ["cvs", "fc", "fv", "fc-cvs"])
+    def test_mp0_energy_occupied_subspaces(self, system: str, case: str, instances: LazyMpCache):
+        gen_energy = instances.get(system, "gen").energy(0)
+        assert instances.get(system, case).energy(0) == approx(gen_energy)
+
     @pytest.mark.parametrize("system,case", cases)
     @pytest.mark.parametrize("generator", generators)
     def test_mp2_energy(self, system: str, case: str, generator: str, instances: LazyMpCache):
