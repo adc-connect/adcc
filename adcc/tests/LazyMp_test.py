@@ -47,6 +47,9 @@ large_cases = [
 ]
 assert not any(c in small_cases for c in large_cases)
 cases = small_cases + large_cases
+# every non-gen case: MP(0) energy must not depend on the occupied subspace layout
+non_gen_cases = [(case.file_name, c) for case in test_cases for c in case.cases if c != "gen"]
+
 generators = ["adcman", "adcc"]
 # we don't have tt2 reference data from adcman for cvs, since there
 # is nothing implemented currently for cvs that requires the tt2 amplitudes.
@@ -94,8 +97,7 @@ class TestLazyMp:
     #
     # Generic
     #
-    @pytest.mark.parametrize("system", ["h2o_sto3g", "cn_sto3g"])
-    @pytest.mark.parametrize("case", ["cvs", "fc", "fv", "fc-cvs"])
+    @pytest.mark.parametrize("system,case", non_gen_cases)
     def test_mp0_energy_occupied_subspaces(self, system: str, case: str, instances: LazyMpCache):
         gen_energy = instances.get(system, "gen").energy(0)
         assert instances.get(system, case).energy(0) == approx(gen_energy)
