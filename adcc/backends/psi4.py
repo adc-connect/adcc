@@ -32,16 +32,15 @@ from ..typing import (
     Array1D,
     Array2D,
     Array4D,
-    Coordinate,
     DipoleLikeArray,
     Environment,
     GaugeOrigin,
     QuadrupoleLikeArray,
     Slices2D,
     Slices4D,
-    is_named_origin,
 )
 from .EriBuilder import Block4D, EriBuilder, Spin4D
+from .HartreeFockProvider import HartreeFockProvider
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 # Some type defs for the interface
@@ -186,35 +185,40 @@ class Psi4EriBuilder(EriBuilder):
         return np.asarray(self.mints.mo_eri(*coeffs))
 
 
-class Psi4HFProvider(libadcc.HartreeFockProvider):
+class Psi4HFProvider(HartreeFockProvider):
     """
     This implementation is only valid
     if no orbital reordering is required.
     """
 
     def __init__(self, wfn: psi4.core.HF):
-        # Do not forget the next line,
-        # otherwise weird errors result
-        super().__init__()
         self.wfn: psi4.core.HF = wfn
         self.eri_builder: Psi4EriBuilder = Psi4EriBuilder(
             self.wfn, self.n_orbs, self.wfn.nmo(), wfn.nalpha(), wfn.nbeta(), self.restricted
         )
-        self.operator_integral_provider: Psi4OperatorIntegralProvider = (
+        self._operator_integral_provider: Psi4OperatorIntegralProvider = (
             Psi4OperatorIntegralProvider(self.wfn)
         )
 
-        self.environment: Environment | None = None
+        self._environment: Environment | None = None
         self.environment_implementation: EnvironmentImplementation | None = None
         if hasattr(self.wfn, "pe_state"):
-            self.environment = "pe"
+            self._environment = "pe"
             self.environment_implementation = "cppe"
         elif hasattr(self.wfn, "ddx"):
-            self.environment = "pcm"
+            self._environment = "pcm"
             self.environment_implementation = "ddx"
         elif self.wfn.PCM_enabled():
-            self.environment = "pcm"
+            self._environment = "pcm"
             self.environment_implementation = "pcmsolver"
+
+    @property
+    def operator_integral_provider(self) -> Psi4OperatorIntegralProvider:
+        return self._operator_integral_provider
+
+    @property
+    def environment(self) -> Environment | None:
+        return self._environment
 
     def pe_energy(self, dm: libadcc.Tensor, elec_only: bool = True) -> float:
         density_psi = psi4.core.Matrix.from_array(dm.to_ndarray())
@@ -259,37 +263,43 @@ class Psi4HFProvider(libadcc.HartreeFockProvider):
             ret.extend([ptlr])
         return {ec.name: ec for ec in ret}
 
-    def get_backend(self) -> str:
+    @property
+    def backend(self) -> str:
         return "psi4"
 
-    def get_conv_tol(self) -> float:
+    @property
+    def conv_tol(self) -> float:
         conv_tol = psi4.core.get_option("SCF", "E_CONVERGENCE")
         # RMS value of the orbital gradient
         conv_tol_grad = psi4.core.get_option("SCF", "D_CONVERGENCE")
         threshold = max(conv_tol, conv_tol_grad)
         return threshold
 
-    def get_restricted(self) -> bool:
+    @property
+    def restricted(self) -> bool:
         return isinstance(self.wfn, (psi4.core.RHF, psi4.core.ROHF))
 
-    def get_energy_scf(self) -> float:
+    @property
+    def energy_scf(self) -> float:
         return self.wfn.energy()
 
-    def get_nuclear_repulsion_energy(self) -> float:
+    @property
+    def nuclear_repulsion_energy(self) -> float:
         return self.wfn.molecule().nuclear_repulsion_energy()
 
-    def get_spin_multiplicity(self) -> int:
+    @property
+    def spin_multiplicity(self) -> int:
         return self.wfn.molecule().multiplicity()
 
-    def get_n_orbs_alpha(self) -> int:
+    @property
+    def n_orbs_alpha(self) -> int:
         return self.wfn.nmo()
 
-    def get_n_bas(self) -> int:
+    @property
+    def n_bas(self) -> int:
         return self.wfn.basisset().nbf()
 
-    def get_nuclear_multipole(
-        self, order: int, gauge_origin: Coordinate = (0.0, 0.0, 0.0)
-    ) -> Array1D:
+    def nuclear_multipole(self, order: int, gauge_origin: GaugeOrigin = "origin") -> Array1D:
         molecule = self.wfn.molecule()
         if order == 0:
             # The function interface needs to be a np.array on return
@@ -298,13 +308,7 @@ class Psi4HFProvider(libadcc.HartreeFockProvider):
             dip_nuclear = molecule.nuclear_dipole()
             return np.array([dip_nuclear[0], dip_nuclear[1], dip_nuclear[2]])
         else:
-            raise NotImplementedError("get_nuclear_multipole with order > 1")
-
-    def transform_gauge_origin_to_xyz(self, gauge_origin: str) -> Coordinate:
-        assert is_named_origin(gauge_origin)
-        if gauge_origin == "origin":
-            return (0.0, 0.0, 0.0)
-        raise NotImplementedError("transform_gauge_origin_to_xyz only implemented for 'origin'.")
+            raise NotImplementedError("nuclear_multipole with order > 1")
 
     def fill_orbcoeff_fb(self, out: Array2D) -> None:
         mo_coeff_a = np.asarray(self.wfn.Ca())

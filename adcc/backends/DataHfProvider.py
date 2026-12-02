@@ -27,13 +27,10 @@ from typing import Any, ClassVar, Protocol, TypeVar, runtime_checkable
 import h5py
 import numpy as np
 
-from libadcc import HartreeFockProvider
-
 from ..typing import (
     Array1D,
     Array2D,
     Array4D,
-    Coordinate,
     DipoleLikeArray,
     FloatArray,
     GaugeOrigin,
@@ -45,6 +42,7 @@ from ..typing import (
     is_float_array,
     is_quadrupole_like_array,
 )
+from .HartreeFockProvider import HartreeFockProvider
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 ScalarT = TypeVar("ScalarT")
@@ -435,8 +433,6 @@ class DataHfProvider(HartreeFockProvider):
             HartreeFock data to use. For the required keys see details above.
         """
 
-        # Do not forget the next line, otherwise weird errors result
-        super().__init__()
         if not isinstance(data, Mapping):
             raise TypeError("The data container has to a Mapping like 'dict' or 'h5py.File'.")
         if isinstance(data, h5py.File) and "r" not in data.mode:
@@ -445,21 +441,27 @@ class DataHfProvider(HartreeFockProvider):
 
         # Setup integral data. The provider locates and validates the integrals
         # in the data container itself, see DataOperatorIntegralProvider.
-        self.operator_integral_provider = DataOperatorIntegralProvider(
-            data, n_bas=self.get_n_bas(), backend=self.get_backend()
+        self._operator_integral_provider = DataOperatorIntegralProvider(
+            data, n_bas=self.n_bas, backend=self.backend
         )
+
+    @property
+    def operator_integral_provider(self) -> DataOperatorIntegralProvider:
+        return self._operator_integral_provider
 
     #
     # Required keys
     #
-    def get_restricted(self) -> bool:
+    @property
+    def restricted(self) -> bool:
         return _load_scalar_value(self._data, key="restricted", scalar_cls=bool)
 
-    def get_conv_tol(self) -> float:
+    @property
+    def conv_tol(self) -> float:
         return _load_scalar_value(self._data, key="conv_tol", scalar_cls=float)
 
     def _occupation_f(self) -> ArrayHandle:
-        nf = 2 * self.get_n_orbs_alpha()
+        nf = 2 * self.n_orbs_alpha
         return _get_array(self._data, key="occupation_f", shape=(nf,))
 
     def fill_occupation_f(self, out: Array1D) -> None:
@@ -481,29 +483,30 @@ class DataHfProvider(HartreeFockProvider):
         out[:] = self._orbcoeff_fb()
 
     def fill_orben_f(self, out: Array1D) -> None:
-        nf = 2 * self.get_n_orbs_alpha()
+        nf = 2 * self.n_orbs_alpha
         out[:] = _load_array_value(self._data, key="orben_f", shape=(nf,))
 
     def fill_fock_ff(self, slices: Slices2D, out: Array2D) -> None:
         # avoid loading the full array and instead slice the handle
-        nf = 2 * self.get_n_orbs_alpha()
+        nf = 2 * self.n_orbs_alpha
         out[:] = _get_array(self._data, key="fock_ff", shape=(nf, nf))[slices]
 
     def fill_eri_ffff(self, slices: Slices4D, out: Array4D) -> None:
         # avoid loading the full array and instead slice the handle
-        nf = 2 * self.get_n_orbs_alpha()
+        nf = 2 * self.n_orbs_alpha
         out[:] = _get_array(self._data, key="eri_ffff", shape=(nf, nf, nf, nf))[slices]
 
     def fill_eri_phys_asym_ffff(self, slices: Slices4D, out: Array4D) -> None:
         # Only required if eri_ffff not provided
         # avoid loading the full array and instead slice the handle
-        nf = 2 * self.get_n_orbs_alpha()
+        nf = 2 * self.n_orbs_alpha
         out[:] = _get_array(self._data, key="eri_phys_asym_ffff", shape=(nf, nf, nf, nf))[slices]
 
     #
     # Recommended keys
     #
-    def get_backend(self) -> str:
+    @property
+    def backend(self) -> str:
         # try to load from attrs for h5py.File
         if isinstance(self._data, h5py.File):
             try:
@@ -519,15 +522,15 @@ class DataHfProvider(HartreeFockProvider):
             else:
                 return self._data.__class__.__name__
 
-    def get_energy_scf(self) -> float:
+    @property
+    def energy_scf(self) -> float:
         return _load_scalar_value(self._data, key="energy_scf", scalar_cls=float)
 
-    def get_nuclear_repulsion_energy(self) -> float:
+    @property
+    def nuclear_repulsion_energy(self) -> float:
         return _load_scalar_value(self._data, key="nuclear_repulsion_energy", scalar_cls=float)
 
-    def get_nuclear_multipole(
-        self, order: int, gauge_origin: Coordinate = (0.0, 0.0, 0.0)
-    ) -> Array1D:
+    def nuclear_multipole(self, order: int, gauge_origin: GaugeOrigin = "origin") -> Array1D:
         key = f"multipoles/nuclear_{order}"
         if order == 0:
             charge = _load_scalar_value(self._data, key=key, scalar_cls=float)
@@ -541,17 +544,18 @@ class DataHfProvider(HartreeFockProvider):
             return _load_array_value(self._data, key=key, shape=(6,))
         raise NotImplementedError(f"Nuclear multipole with order {order} is not available.")
 
-    def get_spin_multiplicity(self) -> int:
+    @property
+    def spin_multiplicity(self) -> int:
         try:
             return _load_scalar_value(self._data, key="spin_multiplicity", scalar_cls=int)
         except MissingDataError:
             # this should be catched already on the C++ side
-            if not self.get_restricted():
+            if not self.restricted:
                 raise MissingDataError(
                     "'spin_multiplicity' not provided in the data container. For an unrestricted "
                     "reference the multiplicity cannot be inferred from the data on the fly."
                 )
-            noa = self.get_n_orbs_alpha()
+            noa = self.n_orbs_alpha
             occupations = self._occupation_f()
             # use round instead of plain int cast to obtain 4.999 -> 5
             return round(np.sum(occupations[:noa])) - round(np.sum(occupations[noa:])) + 1
@@ -559,7 +563,8 @@ class DataHfProvider(HartreeFockProvider):
     #
     # Deduced keys
     #
-    def get_n_orbs_alpha(self) -> int:
+    @property
+    def n_orbs_alpha(self) -> int:
         nf = self._orbcoeff_fb().shape[0]
         if nf % 2:
             raise ValueError(
@@ -567,7 +572,8 @@ class DataHfProvider(HartreeFockProvider):
             )
         return nf // 2
 
-    def get_n_bas(self) -> int:
+    @property
+    def n_bas(self) -> int:
         return self._orbcoeff_fb().shape[1]
 
     def has_eri_phys_asym_ffff(self) -> bool:

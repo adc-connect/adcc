@@ -29,12 +29,11 @@ from mpi4py import MPI
 from veloxchem.mpitask import MpiTask
 from veloxchem.veloxchemlib import AngularMomentumIntegralsDriver, LinearMomentumIntegralsDriver
 
-from libadcc import HartreeFockProvider
-
 from ..ElectronicStates import EnergyCorrection
 from ..exceptions import InvalidReference
 from ..typing import DipoleLikeArray
 from .EriBuilder import EriBuilder
+from .HartreeFockProvider import HartreeFockProvider
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 
@@ -111,9 +110,6 @@ class VeloxChemHFProvider(HartreeFockProvider):
     """
 
     def __init__(self, scfdrv):
-        # Do not forget the next line,
-        # otherwise weird errors result
-        super().__init__()
         warnings.warn(
             "The VeloxChem interface does not work with new VeloxChem versions "
             "and is no longer maintained. It will be removed in the future.",
@@ -138,7 +134,11 @@ class VeloxChemHFProvider(HartreeFockProvider):
             self.restricted,
         )
 
-        self.operator_integral_provider = VeloxChemOperatorIntegralProvider(self.scfdrv)
+        self._operator_integral_provider = VeloxChemOperatorIntegralProvider(self.scfdrv)
+
+    @property
+    def operator_integral_provider(self):
+        return self._operator_integral_provider
 
     def pe_energy(self, dm, elec_only=True):
         e_pe, _ = self.scfdrv.pe_drv.get_pe_contribution(dm.to_ndarray(), elec_only=elec_only)
@@ -159,35 +159,43 @@ class VeloxChemHFProvider(HartreeFockProvider):
             ret.extend([ptlr, ptss])
         return {ec.name: ec for ec in ret}
 
-    def get_backend(self):
+    @property
+    def backend(self):
         return "veloxchem"
 
-    def get_conv_tol(self):
+    @property
+    def conv_tol(self):
         return self.scfdrv.conv_thresh
 
-    def get_restricted(self):
+    @property
+    def restricted(self):
         if isinstance(self.scfdrv, vlx.scfrestdriver.ScfRestrictedDriver):
             restricted = True
         else:
             restricted = False
         return restricted
 
-    def get_energy_scf(self):
+    @property
+    def energy_scf(self):
         return self.scfdrv.get_scf_energy()
 
-    def get_nuclear_repulsion_energy(self):
+    @property
+    def nuclear_repulsion_energy(self):
         raise NotImplementedError("Nuclear repulsion energy not implemented for Veloxchem")
 
-    def get_spin_multiplicity(self):
+    @property
+    def spin_multiplicity(self):
         return self.molecule.get_multiplicity()
 
-    def get_n_orbs_alpha(self):
+    @property
+    def n_orbs_alpha(self):
         return self.mol_orbs.alpha_to_numpy().shape[1]
 
-    def get_n_bas(self):
+    @property
+    def n_bas(self):
         return self.mol_orbs.number_aos()
 
-    def get_nuclear_multipole(self, order, gauge_origin=(0, 0, 0)):
+    def nuclear_multipole(self, order, gauge_origin="origin"):
         mol = self.scfdrv.task.molecule
         nuc_charges = mol.elem_ids_to_numpy()
         if order == 0:
@@ -197,16 +205,14 @@ class VeloxChemHFProvider(HartreeFockProvider):
             coords = np.vstack((mol.x_to_numpy(), mol.y_to_numpy(), mol.z_to_numpy())).transpose()
             return np.einsum("i,ix->x", nuc_charges, coords)
         elif order == 2:
+            gauge_origin = _transform_gauge_origin_to_xyz(self.scfdrv, gauge_origin)
             coords = mol.get_coordinates_in_bohr() - gauge_origin
             r_r = np.einsum("ij,ik->ijk", coords, coords)
             res = np.einsum("i,ijk->jk", nuc_charges, r_r)
             res = [res[0, 0], res[0, 1], res[0, 2], res[1, 1], res[1, 2], res[2, 2]]
             return np.array(res)
         else:
-            raise NotImplementedError("get_nuclear_multipole with order > 2")
-
-    def transform_gauge_origin_to_xyz(self, gauge_origin):
-        return _transform_gauge_origin_to_xyz(self.scfdrv, gauge_origin)
+            raise NotImplementedError("nuclear_multipole with order > 2")
 
     def fill_occupation_f(self, out):
         n_mo = self.mol_orbs.number_mos()

@@ -47,6 +47,7 @@ from ..typing import (
     is_quadrupole_like_array,
 )
 from .EriBuilder import Block4D, EriBuilder, Spin4D
+from .HartreeFockProvider import HartreeFockProvider
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 # Some type defs for the interface
@@ -226,36 +227,41 @@ class PyScfEriBuilder(EriBuilder):
         )
 
 
-class PyScfHFProvider(libadcc.HartreeFockProvider):
+class PyScfHFProvider(HartreeFockProvider):
     """
     This implementation is only valid
     if no orbital reordering is required.
     """
 
     def __init__(self, scfres: scf.hf.SCF):
-        # Do not forget the next line,
-        # otherwise weird errors result
-        super().__init__()
         self.scfres: scf.hf.SCF = scfres
         n_alpha, n_beta = scfres.mol.nelec
         self.eri_builder: PyScfEriBuilder = PyScfEriBuilder(
             self.scfres, self.n_orbs, self.n_orbs_alpha, n_alpha, n_beta, self.restricted
         )
-        self.operator_integral_provider: PyScfOperatorIntegralProvider = (
+        self._operator_integral_provider: PyScfOperatorIntegralProvider = (
             PyScfOperatorIntegralProvider(self.scfres)
         )
         if not self.restricted:
             assert self.scfres.mo_coeff[0].shape[1] == self.scfres.mo_coeff[1].shape[1]
 
-        self.environment: Environment | None = None
+        self._environment: Environment | None = None
         self.environment_implementation: EnvironmentImplementation | None = None
         if hasattr(self.scfres, "with_solvent"):
             if hasattr(self.scfres.with_solvent, "cppe_state"):
-                self.environment = "pe"
+                self._environment = "pe"
                 self.environment_implementation = "cppe"
             elif isinstance(self.scfres.with_solvent, ddcosmo.DDCOSMO):
-                self.environment = "pcm"
+                self._environment = "pcm"
                 self.environment_implementation = "ddcosmo"
+
+    @property
+    def operator_integral_provider(self) -> PyScfOperatorIntegralProvider:
+        return self._operator_integral_provider
+
+    @property
+    def environment(self) -> Environment | None:
+        return self._environment
 
     def pe_energy(self, dm: libadcc.Tensor, elec_only: bool = True) -> float:
         pe_state = self.scfres.with_solvent
@@ -291,17 +297,20 @@ class PyScfHFProvider(libadcc.HartreeFockProvider):
             ret.extend([ptlr])
         return {ec.name: ec for ec in ret}
 
-    def get_backend(self) -> str:
+    @property
+    def backend(self) -> str:
         return "pyscf"
 
-    def get_conv_tol(self) -> float:
+    @property
+    def conv_tol(self) -> float:
         if self.scfres.conv_tol_grad is None:
             conv_tol = self.scfres.conv_tol
         else:
             conv_tol = max(self.scfres.conv_tol, self.scfres.conv_tol_grad**2)
         return float(conv_tol)
 
-    def get_restricted(self) -> bool:
+    @property
+    def restricted(self) -> bool:
         if isinstance(self.scfres.mo_occ, list):
             restricted = len(self.scfres.mo_occ) < 2
         elif isinstance(self.scfres.mo_occ, np.ndarray):
@@ -313,29 +322,32 @@ class PyScfHFProvider(libadcc.HartreeFockProvider):
             )
         return restricted
 
-    def get_energy_scf(self) -> float:
+    @property
+    def energy_scf(self) -> float:
         return float(self.scfres.e_tot)
 
-    def get_nuclear_repulsion_energy(self) -> float:
+    @property
+    def nuclear_repulsion_energy(self) -> float:
         return float(self.scfres.energy_nuc())
 
-    def get_spin_multiplicity(self) -> int:
+    @property
+    def spin_multiplicity(self) -> int:
         # Note: In the pyscf world spin is 2S, so the multiplicity
         #       is spin + 1
         return int(self.scfres.mol.spin) + 1
 
-    def get_n_orbs_alpha(self) -> int:
+    @property
+    def n_orbs_alpha(self) -> int:
         if self.restricted:
             return self.scfres.mo_coeff.shape[1]
         else:
             return self.scfres.mo_coeff[0].shape[1]
 
-    def get_n_bas(self) -> int:
+    @property
+    def n_bas(self) -> int:
         return int(self.scfres.mol.nao_nr())
 
-    def get_nuclear_multipole(
-        self, order: int, gauge_origin: Coordinate = (0.0, 0.0, 0.0)
-    ) -> Array1D:
+    def nuclear_multipole(self, order: int, gauge_origin: GaugeOrigin = "origin") -> Array1D:
         charges = self.scfres.mol.atom_charges()
         if order == 0:
             # The function interface needs to be a np.array on return
@@ -344,20 +356,14 @@ class PyScfHFProvider(libadcc.HartreeFockProvider):
             coords = self.scfres.mol.atom_coords()
             return np.einsum("i,ix->x", charges, coords)
         elif order == 2:
+            gauge_origin = _transform_gauge_origin_to_xyz(self.scfres, gauge_origin)
             coords = self.scfres.mol.atom_coords() - gauge_origin
             r_r = np.einsum("ij,ik->ijk", coords, coords)
             res = np.einsum("i,ijk->jk", charges, r_r)
             res = [res[0, 0], res[0, 1], res[0, 2], res[1, 1], res[1, 2], res[2, 2]]
             return np.array(res)
         else:
-            raise NotImplementedError("get_nuclear_multipole with order > 2")
-
-    def transform_gauge_origin_to_xyz(self, gauge_origin: str) -> Coordinate:
-        # pybind11::typing::Literal would do exactly what we want and allow to also define
-        # NamedOrigin in the C++ interface. However, this feature requires C++20.
-        # -> just narrow the type on the python side again.
-        assert is_named_origin(gauge_origin)
-        return _transform_gauge_origin_to_xyz(self.scfres, gauge_origin)
+            raise NotImplementedError("nuclear_multipole with order > 2")
 
     def fill_occupation_f(self, out: Array1D) -> None:
         if self.restricted:

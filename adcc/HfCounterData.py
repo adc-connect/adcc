@@ -21,16 +21,15 @@
 ## ---------------------------------------------------------------------
 import numpy as np
 
-from libadcc import HartreeFockProvider
-
 from .backends.DataHfProvider import DataOperatorIntegralProvider
+from .backends.HartreeFockProvider import HartreeFockProvider
 
 
 class HfCounterData(HartreeFockProvider):
     """
     This class provides valid dummy data for any set of parameters
     given upon construction. This data can be imported and verified
-    easily afterwards. All data is based on pain indices.
+    easily afterwards. All data is based on plain indices.
     """
 
     def __init__(self, n_alpha, n_beta, n_bas, n_orbs_alpha, restricted):
@@ -44,38 +43,49 @@ class HfCounterData(HartreeFockProvider):
         self.__restricted = restricted
         self.__mul = 10
         # no operator integrals are provided by this test data
-        self.operator_integral_provider = DataOperatorIntegralProvider({}, n_bas=n_bas)
+        self._operator_integral_provider = DataOperatorIntegralProvider({}, n_bas=n_bas)
 
-        # Do not forget the next line,
-        # otherwise weird errors result
-        super().__init__()
+    @property
+    def operator_integral_provider(self):
+        return self._operator_integral_provider
 
     def mul(self, n):
         return np.power(self.__mul, n)
 
-    def get_backend(self):
+    @property
+    def backend(self):
         return "counterdata"
 
-    def get_conv_tol(self):
+    @property
+    def conv_tol(self):
         return 1e-10
 
-    def get_restricted(self):
+    @property
+    def restricted(self):
         return self.__restricted
 
-    def get_energy_scf(self):
+    @property
+    def energy_scf(self):
         return -1.0
 
-    def get_nuclear_repulsion_energy(self):
+    @property
+    def nuclear_repulsion_energy(self):
         return -1.0
 
-    def get_spin_multiplicity(self):
+    @property
+    def spin_multiplicity(self):
         return 1
 
-    def get_n_orbs_alpha(self):
+    @property
+    def n_orbs_alpha(self):
         return self.__n_orbs_alpha
 
-    def get_n_bas(self):
+    @property
+    def n_bas(self):
         return self.__n_bas
+
+    def nuclear_multipole(self, order, gauge_origin="origin"):
+        raise NotImplementedError("nuclear_multipole not implemented for HfCounterData.")
 
     def get_fa_range(self):
         return np.arange(1, self.__n_orbs_alpha + 1)
