@@ -36,6 +36,7 @@ from ..typing import (
     Array4D,
     Coordinate,
     DipoleLikeArray,
+    Environment,
     GaugeOrigin,
     NamedOrigin,
     QuadrupoleLikeArray,
@@ -49,7 +50,6 @@ from .EriBuilder import Block4D, EriBuilder, Spin4D
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 # Some type defs for the interface
-Environment = Literal["pe", "pcm"]
 EnvironmentImplementation = Literal["cppe", "ddcosmo"]
 
 

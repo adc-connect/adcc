@@ -1,6 +1,11 @@
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
-from ..typing import Array1D, Array2D, Array4D, Slices2D, Slices4D
+from ..typing import Array1D, Array2D, Array4D, Environment, GaugeOrigin, Slices2D, Slices4D
+
+if TYPE_CHECKING:
+    from ..ElectronicStates import EnergyCorrection
+    from .OperatorIntegralProvider import OperatorIntegralProvider
 
 
 class HartreeFockProvider(ABC):
@@ -8,6 +13,73 @@ class HartreeFockProvider(ABC):
     Abstract class defining the interface for passing data from the host program to adcc.
     All abstract methods and properties need to be implemented.
     """
+
+    @property
+    @abstractmethod
+    def n_orbs_alpha(self) -> int:
+        """Number of molecular orbitals of alpha spin."""
+
+    @property
+    def n_orbs(self) -> int:
+        """Total number of spin orbitals."""
+        return 2 * self.n_orbs_alpha
+
+    @property
+    @abstractmethod
+    def n_bas(self) -> int:
+        """Number of spatial one-particle basis functions."""
+
+    @property
+    @abstractmethod
+    def restricted(self) -> bool:
+        """Whether the reference is a restricted SCF calculation."""
+
+    @property
+    @abstractmethod
+    def conv_tol(self) -> float:
+        """SCF convergence tolerance."""
+
+    @property
+    @abstractmethod
+    def backend(self) -> str:
+        """Short string identifying the host program."""
+
+    @property
+    @abstractmethod
+    def energy_scf(self) -> float:
+        """The converged SCF energy."""
+
+    @property
+    @abstractmethod
+    def nuclear_repulsion_energy(self) -> float:
+        """The nuclear repulsion energy."""
+
+    @property
+    @abstractmethod
+    def spin_multiplicity(self) -> int:
+        """The spin multiplicity of the SCF reference."""
+
+    @property
+    @abstractmethod
+    def operator_integral_provider(self) -> "OperatorIntegralProvider":
+        """Provider object for operator integrals (dipole, multipoles, ...)."""
+
+    @abstractmethod
+    def nuclear_multipole(self, order: int, gauge_origin: GaugeOrigin = "origin") -> Array1D:
+        """
+        The nuclear contribution to the multipole moment of the given `order`.
+        `order=0` returns the total nuclear charge, `order=1` the nuclear dipole moment.
+        """
+
+    @property
+    def environment(self) -> Environment | None:
+        """Identifier of the embedding environment model, if any."""
+        return None
+
+    @property
+    def excitation_energy_corrections(self) -> "dict[str, EnergyCorrection]":
+        """Perturbative excitation energy corrections offered by this backend."""
+        return {}
 
     @abstractmethod
     def fill_eri_ffff(self, slices: Slices4D, out: Array4D) -> None:
@@ -34,6 +106,10 @@ class HartreeFockProvider(ABC):
         is `range(0, 2 * n_orbs_alpha)`.
         Optional: only called if :meth:`has_eri_phys_asym_ffff` returns `True`.
         """
+        raise NotImplementedError(
+            "fill_eri_phys_asym_ffff needs to be implemented if "
+            "has_eri_phys_asym_ffff returns True."
+        )
 
     def has_eri_phys_asym_ffff(self) -> bool:
         """
@@ -61,8 +137,21 @@ class HartreeFockProvider(ABC):
         """
 
     @abstractmethod
+    def fill_orben_f(self, out: Array1D) -> None:
+        """
+        Fill `out` of size `(n_orbs,)` with the orbital energy for each SCF orbital.
+        """
+
+    @abstractmethod
     def fill_orbcoeff_fb(self, out: Array2D) -> None:
         """
         Fill `out` of size `(n_orbs, n_basis)` with the SCF orbital coefficients,
         i.e. the transform from the one-particle basis to the molecular orbitals.
+        """
+
+    def flush_cache(self) -> None:
+        """
+        Called by adcc whenever cached provider data can be released, e.g. after
+        importing a block of ERI data, so the provider can free any temporary data
+        it no longer needs to answer further `fill_*` calls.
         """

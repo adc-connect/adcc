@@ -56,6 +56,8 @@ Slices4D = tuple[slice, slice, slice, slice]
 Coordinate = tuple[float, float, float]
 NamedOrigin = Literal["origin", "mass_center", "charge_center"]
 GaugeOrigin = NamedOrigin | Coordinate
+# Embedding environment models
+Environment = Literal["pe", "pcm"]
 
 # Properties (composed of adcc types)
 # quotes: cannot evaluate this type at runtime
