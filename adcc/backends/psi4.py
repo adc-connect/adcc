@@ -334,12 +334,6 @@ class Psi4HFProvider(HartreeFockProvider):
     def fill_eri_ffff(self, slices: Slices4D, out: Array4D) -> None:
         self.eri_builder.fill_slice_symm(slices, out)
 
-    def fill_eri_phys_asym_ffff(self, slices: Slices4D, out: Array4D) -> None:
-        raise NotImplementedError("fill_eri_phys_asym_ffff not implemented.")
-
-    def has_eri_phys_asym_ffff(self) -> bool:
-        return False
-
     def flush_cache(self) -> None:
         self.eri_builder.flush_cache()
 

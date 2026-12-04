@@ -29,10 +29,12 @@ import libadcc
 
 from ..misc import is_module_available
 from .DataHfProvider import DataHfProvider
+from .HartreeFockProvider import HartreeFockProvider
 from .OperatorIntegralProvider import OperatorIntegralProvider
 
 __all__ = [
     "DataHfProvider",
+    "HartreeFockProvider",
     "OperatorIntegralProvider",
     "available",
     "have_backend",

@@ -180,10 +180,6 @@ class VeloxChemHFProvider(HartreeFockProvider):
         return self.scfdrv.get_scf_energy()
 
     @property
-    def nuclear_repulsion_energy(self):
-        raise NotImplementedError("Nuclear repulsion energy not implemented for Veloxchem")
-
-    @property
     def spin_multiplicity(self):
         return self.molecule.get_multiplicity()
 
@@ -200,7 +196,7 @@ class VeloxChemHFProvider(HartreeFockProvider):
         nuc_charges = mol.elem_ids_to_numpy()
         if order == 0:
             # The function interface needs to be a np.array on return
-            return np.array([np.sum(nuc_charges)])
+            return np.array([np.sum(nuc_charges)], dtype=np.float64)
         elif order == 1:
             coords = np.vstack((mol.x_to_numpy(), mol.y_to_numpy(), mol.z_to_numpy())).transpose()
             return np.einsum("i,ix->x", nuc_charges, coords)
@@ -237,12 +233,6 @@ class VeloxChemHFProvider(HartreeFockProvider):
 
     def fill_eri_ffff(self, slices, out):
         self.eri_builder.fill_slice_symm(slices, out)
-
-    def fill_eri_phys_asym_ffff(self, slices, out):
-        raise NotImplementedError("fill_eri_phys_asym_ffff not implemented.")
-
-    def has_eri_phys_asym_ffff(self):
-        return False
 
     def flush_cache(self):
         self.eri_builder.flush_cache()

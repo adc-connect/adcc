@@ -351,7 +351,7 @@ class PyScfHFProvider(HartreeFockProvider):
         charges = self.scfres.mol.atom_charges()
         if order == 0:
             # The function interface needs to be a np.array on return
-            return np.array([np.sum(charges)])
+            return np.array([np.sum(charges)], dtype=np.float64)
         elif order == 1:
             coords = self.scfres.mol.atom_coords()
             return np.einsum("i,ix->x", charges, coords)
@@ -391,12 +391,6 @@ class PyScfHFProvider(HartreeFockProvider):
 
     def fill_eri_ffff(self, slices: Slices4D, out: Array4D) -> None:
         self.eri_builder.fill_slice_symm(slices, out)
-
-    def fill_eri_phys_asym_ffff(self, slices: Slices4D, out: Array4D) -> None:
-        raise NotImplementedError("fill_eri_phys_asym_ffff not implemented.")
-
-    def has_eri_phys_asym_ffff(self) -> bool:
-        return False
 
     def flush_cache(self) -> None:
         self.eri_builder.flush_cache()

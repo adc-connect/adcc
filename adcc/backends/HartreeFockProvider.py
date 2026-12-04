@@ -1,3 +1,24 @@
+## vi: tabstop=4 shiftwidth=4 softtabstop=4 expandtab
+## ---------------------------------------------------------------------
+##
+## Copyright (C) 2026 by the adcc authors
+##
+## This file is part of adcc.
+##
+## adcc is free software: you can redistribute it and/or modify
+## it under the terms of the GNU General Public License as published
+## by the Free Software Foundation, either version 3 of the License, or
+## (at your option) any later version.
+##
+## adcc is distributed in the hope that it will be useful,
+## but WITHOUT ANY WARRANTY; without even the implied warranty of
+## MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+## GNU General Public License for more details.
+##
+## You should have received a copy of the GNU General Public License
+## along with adcc. If not, see <http://www.gnu.org/licenses/>.
+##
+## ---------------------------------------------------------------------
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
@@ -50,9 +71,18 @@ class HartreeFockProvider(ABC):
         """The converged SCF energy."""
 
     @property
-    @abstractmethod
     def nuclear_repulsion_energy(self) -> float:
-        """The nuclear repulsion energy."""
+        """
+        The nuclear repulsion energy, optional.
+
+        Raises
+        ------
+        NotImplementedError
+            If the nuclear repulsion energy is not provided by the backend.
+        """
+        raise NotImplementedError(
+            f"Nuclear repulsion energy not implemented for the {self.backend} backend."
+        )
 
     @property
     @abstractmethod
@@ -103,7 +133,7 @@ class HartreeFockProvider(ABC):
         The block to store is specified by the provided tuple of ranges `slices`,
         which gives the range of indices to place into the buffer along each of the axis.
         The index counting is done in spin orbitals, so the full range in each axis
-        is `range(0, 2 * n_orbs_alpha)`.
+        is `range(0, n_orbs)`.
         Optional: only called if :meth:`has_eri_phys_asym_ffff` returns `True`.
         """
         raise NotImplementedError(
