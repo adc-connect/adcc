@@ -23,8 +23,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
 
-from adcc.HfCounterData import HfCounterData
 from adcc.ReferenceState import ReferenceState
+
+from .HfCounterData import HfCounterData
 
 
 class TestReferenceStateCounterData:

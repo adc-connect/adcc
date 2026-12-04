@@ -29,10 +29,10 @@ from numpy.testing import assert_allclose
 
 import adcc
 from adcc.AdcMethod import AdcType
-from adcc.HfCounterData import HfCounterData
 from adcc.projection import Projector, SubspacePartitioning, transfer_cvs_to_full
 
 from . import testcases
+from .HfCounterData import HfCounterData
 from .testdata_cache import testdata_cache
 
 

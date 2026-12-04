@@ -21,8 +21,8 @@
 ## ---------------------------------------------------------------------
 import numpy as np
 
-from .backends.DataHfProvider import DataOperatorIntegralProvider
-from .backends.HartreeFockProvider import HartreeFockProvider
+from adcc.backends import HartreeFockProvider
+from adcc.backends.DataHfProvider import DataOperatorIntegralProvider
 
 
 class HfCounterData(HartreeFockProvider):
