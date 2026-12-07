@@ -20,6 +20,7 @@
 ##
 ## ---------------------------------------------------------------------
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from itertools import product
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
 
 
 _T = TypeVar("_T", bound="NParticleOperator")
+
+BlockLoader = Callable[[], libadcc.Tensor]
 
 
 class OperatorSymmetry(Enum):
@@ -76,10 +79,26 @@ class BlockInfo:
         return self.factor * canonical_tensor.transpose(self.transpose)
 
 
+# The CanonicalBlock can be in one of 3 states, which are defined as:
+# Loaded: _tensor = libadcc.Tensor and _loader = None
+# Zero: _tensor = None and _loader = None
+# Pending: _tensor = None and _loader = BlockLoader
 class CanonicalBlock:
-    def __init__(self) -> None:
+    def __init__(self, shape: tuple[int, ...]) -> None:
         self._symmetry_factor: int = 1
+        self._shape: tuple[int, ...] = shape
         self._tensor: libadcc.Tensor | None = None
+        self._loader: BlockLoader | None = None
+
+    def _validate(self, tensor: object) -> libadcc.Tensor:
+        if not isinstance(tensor, libadcc.Tensor):
+            raise TypeError(f"Expected a libadcc.Tensor, got {tensor.__class__.__name__}.")
+        if tensor.shape != self._shape:
+            raise ValueError(
+                f"Invalid shape of tensor. Expected shape {self._shape}, "
+                f"but got shape {tensor.shape} instead."
+            )
+        return tensor
 
     @property
     def symmetry_factor(self) -> int:
@@ -91,12 +110,47 @@ class CanonicalBlock:
         return self._symmetry_factor
 
     @property
+    def is_zero(self) -> bool:
+        """
+        Whether the block is a zero block: neither set nor pending.
+        """
+        return self._tensor is None and self._loader is None
+
+    @property
     def tensor(self) -> libadcc.Tensor | None:
+        """
+        The tensor of the canonical block, loaded on first access. ``None`` for a zero block.
+        """
+        if self._loader is not None:
+            assert self._tensor is None  # we only want to load once
+            self._tensor = self._validate(self._loader())
+            # drop loader last, so it is kept in case any exceptions are thrown above
+            self._loader = None
         return self._tensor
 
     @tensor.setter
     def tensor(self, tensor: libadcc.Tensor | None) -> None:
-        self._tensor = tensor
+        self._tensor = None if tensor is None else self._validate(tensor)
+        self._loader = None  # we dont need to load anymore
+
+    def set_loader(self, loader: BlockLoader) -> None:
+        if not self.is_zero:
+            raise RuntimeError("Can only set a loader for a zero block.")
+        if not callable(loader):
+            raise TypeError(f"Invalid loader of type {loader.__class__.__name__}.")
+        self._loader = loader
+
+    def copy(self) -> "CanonicalBlock":
+        """
+        Returns a copy of the block without loading it: a tensor is copied, a pending loader
+        is shared.
+        """
+        ret = CanonicalBlock(self._shape)
+        ret._symmetry_factor = self._symmetry_factor
+        if self._tensor is not None:
+            ret._tensor = self._tensor.copy()
+        ret._loader = self._loader
+        return ret
 
 
 class NParticleOperator:
@@ -189,7 +243,10 @@ class NParticleOperator:
 
             # add new canonical block to dictionary
             if canonical_block not in self._canonical_blocks:
-                self._canonical_blocks[canonical_block] = CanonicalBlock()
+                # compute the shape so the canonical block can verify its tensor
+                self._canonical_blocks[canonical_block] = CanonicalBlock(
+                    tuple(self.mospaces.n_orbs(sp) for sp in b.split_spaces(canonical_block))
+                )
             else:
                 # increment factor counter
                 self._canonical_blocks[canonical_block]._symmetry_factor += 1
@@ -246,7 +303,7 @@ class NParticleOperator:
         """
         Returns a tuple of the non-zero canonical block labels
         """
-        return tuple(cb for cb, value in self._canonical_blocks.items() if value.tensor is not None)
+        return tuple(cb for cb, value in self._canonical_blocks.items() if not value.is_zero)
 
     def is_zero_block(self, block: str) -> bool:
         """
@@ -256,7 +313,7 @@ class NParticleOperator:
         block_info = self._block_info.get(block, None)
         if block_info is None:
             raise ValueError(f"Invalid block {block}. Available blocks are {self.blocks}.")
-        return self._canonical_blocks[block_info.canonical].tensor is None
+        return self._canonical_blocks[block_info.canonical].is_zero
 
     def block(self, block: str) -> libadcc.Tensor:
         """
@@ -294,37 +351,22 @@ class NParticleOperator:
 
     def __getattr__(self, attr: str) -> libadcc.Tensor:
         block = b.__getattr__(attr)  # AttributeError for invalid block shorthands
-        try:
-            # Note: This has the VERY weird side effect that 'hasattr(op, "ov")'
-            # allocates a new tensor for the ov block if it was a zero block before
-            # but I don't see how we can fix that without changing the behaviour of
-            # __getitem__
-            return self.__getitem__(block)
-        except KeyError as e:
+        if block not in self._block_info:
             raise AttributeError(
                 f"{self.__class__.__name__} has no block {block} (derived from {attr})."
-            ) from e
+            )
+        # Note: This has the VERY weird side effect that 'hasattr(op, "ov")'
+        # allocates a zero block or runs the pending loader.
+        return self.__getitem__(block)
 
     def __setitem__(self, block: str, tensor: libadcc.Tensor) -> None:
-        if not isinstance(tensor, libadcc.Tensor):
-            raise TypeError(
-                f"Expected a libadcc.Tensor for block {block}, got {tensor.__class__.__name__}."
-            )
         canonical_block = self._canonical_blocks.get(block, None)
         if canonical_block is None:
             raise KeyError(
                 f"Invalid or non-canonical block {block} assigned. "
                 f"Available canonical blocks are {self.canonical_blocks}."
             )
-
-        spaces = b.split_spaces(block)
-        expected_shape = tuple(self.mospaces.n_orbs(space) for space in spaces)
-        if expected_shape != tensor.shape:
-            raise ValueError(
-                "Invalid shape of incoming tensor. "
-                f"Expected shape {expected_shape}, but got shape {tensor.shape} instead."
-            )
-        canonical_block.tensor = tensor
+        canonical_block.tensor = tensor  # type and shape are checked by CanonicalBlock
 
     def __setattr__(self, attr: str, value: Any) -> None:
         try:
@@ -344,6 +386,21 @@ class NParticleOperator:
                 f"Available canonical blocks are {self.canonical_blocks}."
             )
         canonical_block.tensor = None
+
+    def set_loader(self, block: str, loader: BlockLoader) -> None:
+        """
+        Set the ``loader`` for ``block``, a zero canonical block. The loader is called
+        on first access to lazily load the tensor.
+        The ``loader`` should return a fresh tensor every call to prevent multiple
+        ``NParticleOperator`` instances from sharing the same tensor.
+        """
+        canonical_block = self._canonical_blocks.get(block, None)
+        if canonical_block is None:
+            raise KeyError(
+                f"Cannot set a loader for the invalid or non-canonical block {block}. "
+                f"Available canonical blocks are {self.canonical_blocks}."
+            )
+        canonical_block.set_loader(loader)
 
     def to_ndarray(self) -> FloatArray[tuple[int, ...]]:
         """
@@ -385,11 +442,12 @@ class NParticleOperator:
 
     def copy(self: _T) -> _T:  # noqa: PYI019  # use Self once we drop 3.10
         """
-        Return a deep copy of the NParticleOperator
+        Return a deep copy of the NParticleOperator without loading any unloaded tensors.
         """
         ret = self._construct_empty()
-        for block in self.blocks_nonzero:
-            ret[block] = self.block(block).copy()
+        ret._canonical_blocks = {
+            cb: canonical_block.copy() for cb, canonical_block in self._canonical_blocks.items()
+        }
         ret.reference_state = self.reference_state
         return ret
 

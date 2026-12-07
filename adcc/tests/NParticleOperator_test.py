@@ -71,6 +71,83 @@ class TestNParticleOperator:
         with pytest.raises(ValueError):
             a.is_zero_block("xyz")
 
+    def test_loader(self):
+        ref = testdata_cache.refstate("h2o_sto3g", "gen")
+        src = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        src.set_random()
+        calls = 0
+
+        def loader():
+            calls = globals()["calls"]
+            calls += 1
+            return src.block("o1v1").copy()
+
+        op = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        op.set_loader("o1v1", loader)
+        # pending: not a zero block, but nothing loaded yet
+        assert not op.is_zero_block("o1v1")
+        assert not op.is_zero_block("v1o1")
+        assert op.blocks_nonzero == ("o1v1",)
+        assert not calls
+        with pytest.raises(RuntimeError):  # only zero blocks can get a loader
+            op.set_loader("o1v1", loader)
+        with pytest.raises(TypeError):
+            op.set_loader("o1o1", "loader")  # type: ignore
+
+        # copy keeps the pending block without loading it
+        cpy = op.copy()
+        assert cpy.blocks_nonzero == ("o1v1",)
+        assert not calls
+
+        # load on first access only
+        assert_equal(op.block("v1o1").to_ndarray(), src.block("v1o1").to_ndarray())
+        assert_equal(op.ov.to_ndarray(), src.block("o1v1").to_ndarray())
+        assert calls == 1
+        # the copy loads on its own
+        assert_equal(cpy.block("o1v1").to_ndarray(), src.block("o1v1").to_ndarray())
+        assert calls == 2
+
+        # setting the block or a zero block discards the loader
+        op = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        op.set_loader("o1v1", loader)  # pending
+        op.set_zero_block("o1v1")  # zero
+        assert op.is_zero_block("o1v1")
+        op.set_loader("o1v1", loader)  # pending
+        op["o1v1"] = src.block("o1v1").copy()  # loaded
+        op.block("o1v1")
+        assert len(calls) == 2  # no extra call to the loader
+
+    def test_loader_raises(self):
+        # a failing loader is kept and tried again on the next access
+        ref = testdata_cache.refstate("h2o_sto3g", "gen")
+        src = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        src.set_random()
+        fail = True
+
+        def loader():
+            if fail:
+                raise RuntimeError("load failed")
+            return src.block("o1o1").copy()
+
+        op = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        op.set_loader("o1o1", loader)
+        with pytest.raises(RuntimeError):
+            op.block("o1o1")
+        assert not op.is_zero_block("o1o1")
+        fail = False
+        assert_equal(op.block("o1o1").to_ndarray(), src.block("o1o1").to_ndarray())
+
+        # an invalid loaded tensor is rejected and the loader is kept
+        op.set_loader("o1v1", lambda: None)  # type: ignore
+        with pytest.raises(TypeError):
+            op.block("o1v1")
+        assert not op.is_zero_block("o1v1")
+        op.set_zero_block("o1v1")
+        op.set_loader("o1v1", lambda: src.block("o1o1").copy())  # wrong shape
+        with pytest.raises(ValueError):
+            op.block("o1v1")
+        assert not op.is_zero_block("o1v1")
+
     @pytest.mark.parametrize("n_particle_op", n_particles)
     @pytest.mark.parametrize(
         "op_sym",
