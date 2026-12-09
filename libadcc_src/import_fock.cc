@@ -26,8 +26,10 @@
 namespace libadcc {
 
 std::shared_ptr<Tensor> import_fock(const BlockFiller& fill_fock_ff,
-      const std::shared_ptr<const MoSpaces>& mo_ptr, const std::string& space,
-      real_type conv_tol, bool symmetry_check_on_import) {
+                                    const std::shared_ptr<const MoSpaces>& mo_ptr,
+                                    const std::string& space,
+                                    real_type symmetry_tolerance,
+                                    bool symmetry_check_on_import) {
   std::unique_ptr<MoIndexTranslation> trans_ptr;
   try {
     trans_ptr.reset(new MoIndexTranslation(mo_ptr, space));
@@ -36,16 +38,16 @@ std::shared_ptr<Tensor> import_fock(const BlockFiller& fill_fock_ff,
   }
   MoIndexTranslation& idxtrans = *trans_ptr;
   if (idxtrans.ndim() != 2) {
-    throw invalid_argument("Invalid fock space string" + space +
+    throw invalid_argument("Invalid fock space string " + space +
                            ": Needs to consist of exactly 2 spaces.");
   }
 
   // Fock operator is symmetric wrt. index permutation and transforms
   // as the totally symmetric irrep
-  const std::string symmetry        = "hermitian";
+  const std::string symmetry = "hermitian";
   std::shared_ptr<Symmetry> sym_ptr =
         make_symmetry_operator(mo_ptr, space, symmetry, "1");
-  std::shared_ptr<Tensor> fock      = make_tensor_zero(sym_ptr);
+  std::shared_ptr<Tensor> fock = make_tensor_zero(sym_ptr);
 
   auto fock_generator = [&idxtrans, &fill_fock_ff](
                               const std::vector<std::pair<size_t, size_t>>& block,
@@ -73,7 +75,7 @@ std::shared_ptr<Tensor> import_fock(const BlockFiller& fill_fock_ff,
                    strides, buffer + offset, size);
     }
   };
-  fock->import_from(fock_generator, conv_tol, symmetry_check_on_import);
+  fock->import_from(fock_generator, symmetry_tolerance, symmetry_check_on_import);
   fock->set_immutable();
 
   return fock;

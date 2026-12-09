@@ -31,7 +31,9 @@ namespace libadcc {
  *  calling fill_fock_ff to obtain the data for each contiguous block the
  *  host program needs to provide. */
 std::shared_ptr<Tensor> import_fock(const BlockFiller& fill_fock_ff,
-      const std::shared_ptr<const MoSpaces>& mo_ptr, const std::string& space,
-      real_type conv_tol, bool symmetry_check_on_import);
+                                    const std::shared_ptr<const MoSpaces>& mo_ptr,
+                                    const std::string& space,
+                                    real_type symmetry_tolerance,
+                                    bool symmetry_check_on_import);
 
 }  // namespace libadcc

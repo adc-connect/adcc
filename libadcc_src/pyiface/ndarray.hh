@@ -21,7 +21,7 @@
 #include <pybind11/pybind11.h>  // Python.h must be included first, see python docs
 
 #include "../exceptions.hh"
-#include <cstddef>
+#include <array>
 #include <pybind11/numpy.h>
 #include <string>
 
@@ -49,6 +49,12 @@ class NDArray : public py::array_t<T> {
 
   // Converting constructor.
   NDArray(py::array array) : py::array_t<T>(validate(array)) {}
+
+  // Zero-copy view onto foreign memory. Base keeps the memory alive and decides
+  // whether the view is writeable.
+  NDArray(const std::array<py::ssize_t, Ndim>& shape,
+          const std::array<py::ssize_t, Ndim>& byte_strides, T* ptr, py::handle base)
+        : py::array_t<T>(shape, byte_strides, ptr, base) {}
 
   // Hides py::array_t<T>::check_, which only validates the dtype. isinstance<NDArray>
   // dispatches to this, i.e., the type caster (which builds the value through

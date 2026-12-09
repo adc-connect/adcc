@@ -29,6 +29,7 @@ namespace libadcc {
 void export_AdcMemory(py::module& m);
 void export_adc_pp(py::module& m);
 void export_HartreeFockProvider(py::module& m);
+void export_import_hf(py::module& m);
 void export_MoIndexTranslation(py::module& m);
 void export_MoSpaces(py::module& m);
 void export_ReferenceState(py::module& m);
@@ -46,6 +47,7 @@ PYBIND11_MODULE(libadcc, m) {
   libadcc::export_MoIndexTranslation(m);
   libadcc::export_Symmetry(m);
   libadcc::export_Tensor(m);
+  libadcc::export_import_hf(m);
   libadcc::export_ReferenceState(m);
   libadcc::export_adc_pp(m);
 
