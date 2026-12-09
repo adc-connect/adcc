@@ -78,7 +78,7 @@ class TestNParticleOperator:
         calls = 0
 
         def loader():
-            calls = globals()["calls"]
+            nonlocal calls
             calls += 1
             return src.block("o1v1").copy()
 
@@ -115,7 +115,14 @@ class TestNParticleOperator:
         op.set_loader("o1v1", loader)  # pending
         op["o1v1"] = src.block("o1v1").copy()  # loaded
         op.block("o1v1")
-        assert len(calls) == 2  # no extra call to the loader
+        assert calls == 2  # no extra call to the loader
+
+        # set_random drops a pending loader instead of loading
+        op = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        op.set_loader("o1v1", loader)
+        op.set_random()
+        assert calls == 2
+        assert not op.is_zero_block("o1v1")
 
     def test_loader_raises(self):
         # a failing loader is kept and tried again on the next access

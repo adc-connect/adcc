@@ -117,6 +117,13 @@ class CanonicalBlock:
         return self._tensor is None and self._loader is None
 
     @property
+    def is_pending(self) -> bool:
+        """
+        Whether the block has a loader and is not loaded yet.
+        """
+        return self._tensor is None and self._loader is not None
+
+    @property
     def tensor(self) -> libadcc.Tensor | None:
         """
         The tensor of the canonical block, loaded on first access. ``None`` for a zero block.
@@ -587,7 +594,10 @@ class NParticleOperator:
         """
         Fill all canonical blocks with random values.
         """
-        for block in self.canonical_blocks:
+        for block, canonical_block in self._canonical_blocks.items():
+            # avoid triggering the load before throwing the result away anyway
+            if canonical_block.is_pending:
+                self.set_zero_block(block)
             self[block].set_random()
         return self
 
