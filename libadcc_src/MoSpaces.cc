@@ -18,6 +18,7 @@
 //
 
 #include "MoSpaces.hh"
+#include "ConstSpan.hh"
 #include "MoSpaces/construct_blocks.hh"
 #include "MoSpaces/setup_point_group_table.hh"
 #include "exceptions.hh"
@@ -36,28 +37,23 @@ namespace {
  * first and the lower energy ones. Alpha and beta blocks are sorted
  * separately.
  */
-std::vector<size_t> sorted_moidcs(const HartreeFockSolution_i& hf) {
-  // Get occupation and orbital energies
-  std::vector<double> occupation(hf.n_orbs());
-  std::vector<scalar_type> orben_f(hf.n_orbs());
-  hf.occupation_f(occupation.data(), occupation.size());
-  hf.orben_f(orben_f.data(), orben_f.size());
-
+std::vector<size_t> sorted_moidcs(ConstSpan<scalar_type> occupation_f,
+                                  ConstSpan<scalar_type> orben_f) {
   // Build sort indices
-  std::vector<size_t> sortidx(hf.n_orbs());
-  for (size_t i = 0; i < hf.n_orbs(); ++i) sortidx[i] = i;
+  std::vector<size_t> sortidx(occupation_f.size());
+  for (size_t i = 0; i < occupation_f.size(); ++i) sortidx[i] = i;
 
-  auto comparator = [&occupation, &orben_f](size_t l, size_t r) {
-    if (occupation[l] != occupation[r]) {
-      return occupation[l] > occupation[r];
+  auto comparator = [&occupation_f, &orben_f](size_t l, size_t r) {
+    if (occupation_f[l] != occupation_f[r]) {
+      return occupation_f[l] > occupation_f[r];
     } else {
       return orben_f[l] < orben_f[r];
     }
   };
 
-  const ssize_t n_orbs = static_cast<ssize_t>(hf.n_orbs_alpha());
-  std::sort(sortidx.begin(), sortidx.begin() + n_orbs, comparator);
-  std::sort(sortidx.begin() + n_orbs, sortidx.end(), comparator);
+  const ssize_t n_orbs_alpha = static_cast<ssize_t>(occupation_f.size() / 2);
+  std::sort(sortidx.begin(), sortidx.begin() + n_orbs_alpha, comparator);
+  std::sort(sortidx.begin() + n_orbs_alpha, sortidx.end(), comparator);
   return sortidx;
 }
 
@@ -70,14 +66,14 @@ size_t index_in(const std::string& elem, const std::vector<std::string>& vector)
 
 }  // namespace
 
-MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
-                   std::shared_ptr<const AdcMemory> adcmem_ptr,
+MoSpaces::MoSpaces(ConstSpan<scalar_type> occupation_f, ConstSpan<scalar_type> orben_f,
+                   bool restricted, std::shared_ptr<const AdcMemory> adcmem_ptr,
                    std::vector<size_t> core_orbitals,
                    std::vector<size_t> frozen_core_orbitals,
                    std::vector<size_t> frozen_virtuals)
       : point_group{},
         irreps{},
-        restricted{hf.restricted()},
+        restricted{restricted},
         subspaces_occupied{},
         subspaces_virtual{},
         subspaces{},
@@ -95,35 +91,41 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   //
   // Checks on HF data
   //
+  const size_t n_orbs_f       = occupation_f.size();
+  const size_t n_orbs_f_alpha = n_orbs_f / 2;
+  if (orben_f.size() != n_orbs_f) {
+    throw dimension_mismatch("Occupation (" + std::to_string(n_orbs_f) +
+                             ") and orbital energies (" + std::to_string(orben_f.size()) +
+                             ") differ in length.");
+  }
+  if (n_orbs_f % 2 != 0) {
+    throw invalid_argument(
+          "Number of orbitals " + std::to_string(n_orbs_f) +
+          " is odd. Has to be even since we have to have the same number "
+          "of alpha and beta orbitals.");
+  }
 
   // Count the number of alpha and beta electrons
-  std::vector<double> occupation(hf.n_orbs());
-  hf.occupation_f(occupation.data(), occupation.size());
   size_t n_alpha = 0;
-  for (size_t i = 0; i < hf.n_orbs_alpha(); ++i) {
-    if (std::fabs(occupation[i] - 1.0) < 1e-12) {
+  for (size_t i = 0; i < n_orbs_f_alpha; ++i) {
+    if (std::fabs(occupation_f[i] - 1.0) < 1e-12) {
       n_alpha += 1;
-    } else if (std::fabs(occupation[i]) > 1e-12) {
-      throw invalid_argument("Occupation value " + std::to_string(occupation[i]) +
+    } else if (std::fabs(occupation_f[i]) > 1e-12) {
+      throw invalid_argument("Occupation value " + std::to_string(occupation_f[i]) +
                              " for orbital " + std::to_string(i) +
                              " is invalid, since neither zero nor one.");
-    } else {
-      occupation[i] = 0;  // Normalise value to be exactly 0
     }
   }
   size_t n_beta = 0;
-  for (size_t i = hf.n_orbs_alpha(); i < hf.n_orbs(); ++i) {
-    if (std::fabs(occupation[i] - 1.0) < 1e-12) {
+  for (size_t i = n_orbs_f_alpha; i < n_orbs_f; ++i) {
+    if (std::fabs(occupation_f[i] - 1.0) < 1e-12) {
       n_beta += 1;
-    } else if (std::fabs(occupation[i]) > 1e-12) {
-      throw invalid_argument("Occupation value " + std::to_string(occupation[i]) +
+    } else if (std::fabs(occupation_f[i]) > 1e-12) {
+      throw invalid_argument("Occupation value " + std::to_string(occupation_f[i]) +
                              " for orbital " + std::to_string(i) +
                              " is invalid, since neither zero nor one.");
-    } else {
-      occupation[i] = 0;  // Normalise value to be exactly 0
     }
   }
-
   if (n_alpha == 0 || n_beta == 0) {
     throw invalid_argument(
           "The HF data passed to adcc is not valid: Need at "
@@ -146,23 +148,22 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   //
   // Setup sizes and spin / irrep / subspace data of the full Fock orbital space
   //
-  m_n_orbs_alpha["f"] = hf.n_orbs_alpha();
-  m_n_orbs_beta["f"]  = hf.n_orbs_alpha();
-  const size_t n_f    = hf.n_orbs();
+  m_n_orbs_alpha["f"] = n_orbs_f_alpha;
+  m_n_orbs_beta["f"]  = n_orbs_f_alpha;
 
   if (point_group != "C1") {
     throw not_implemented_error("Only point_group == C1 is implemented");
   }
   // Setup mappings for information about each index (in the original ordering)
-  std::vector<char> orig_spin(n_f);             // Index -> spin
-  std::vector<std::string> orig_irrep(n_f);     // Index -> irrep
-  std::vector<size_t> orig_index(n_f);          // Index -> original index (== identity)
-  std::vector<std::string> orig_subspace(n_f);  // Index -> desired subspace
-  for (size_t i = 0; i < n_f; ++i) {
+  std::vector<char> orig_spin(n_orbs_f);          // Index -> spin
+  std::vector<std::string> orig_irrep(n_orbs_f);  // Index -> irrep
+  std::vector<size_t> orig_index(n_orbs_f);       // Index -> original index (== identity)
+  std::vector<std::string> orig_subspace(n_orbs_f);  // Index -> desired subspace
+  for (size_t i = 0; i < n_orbs_f; ++i) {
     orig_irrep[i]    = irreps[0];
     orig_index[i]    = i;    // Will be changed later
     orig_subspace[i] = "f";  // Will be changed later
-    if (i < hf.n_orbs_alpha()) {
+    if (i < n_orbs_f_alpha) {
       orig_spin[i] = 'a';
     } else {
       orig_spin[i] = 'b';
@@ -183,10 +184,11 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   };
 
   // Lambda to help distribute the orbitals. Does checks that an orbitals is not
-  // distributed twice and that an equal number of alphas and betas sits in v2, o2 and o3.
+  // distributed twice and that an equal number of alphas and betas sits in v2, o2 and
+  // o3.
   //
   // Alters m_n_orbs_alpha, m_n_orbs_beta and orig_subspace
-  auto distribute_orbitals = [this, &orig_subspace, &orig_spin, &n_f](
+  auto distribute_orbitals = [this, &orig_subspace, &orig_spin, &n_orbs_f](
                                    std::string subspace,
                                    const std::vector<size_t>& indices) {
     m_n_orbs_alpha[subspace] = 0;
@@ -194,7 +196,7 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
     if (indices.empty()) return;
 
     for (size_t imo : indices) {
-      if (imo >= n_f) {
+      if (imo >= n_orbs_f) {
         throw invalid_argument("Orbital index " + std::to_string(imo) +
                                " overshoots range of valid indices. Check the index list "
                                "used to specify the " +
@@ -209,7 +211,8 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
               "), but should be distributed again to " + subspace + " (" +
               subspace_name(subspace) +
               "). Please check that the orbital index lists core_orbitals, "
-              "frozen_core_orbitals, frozen_virtuals contain no repeated indices and are "
+              "frozen_core_orbitals, frozen_virtuals contain no repeated indices and "
+              "are "
               "disjoint from each other.");
       }
 
@@ -227,7 +230,8 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
             "orbital subspace " +
             subspace + " (" + subspace_name(subspace) +
             "). Please check the passed lists of orbital indices (core_orbitals, "
-            "frozen_core_orbitals and frozen_virtuals) to make sure that in each of them "
+            "frozen_core_orbitals and frozen_virtuals) to make sure that in each of "
+            "them "
             "the same number of alpha and beta orbitals is selected.");
     }
   };
@@ -259,7 +263,7 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
 
   // Sort original MO indices by occupation and then by energy to make sure that
   // electrons are first put orbitals marked as occupied and ascending in energy.
-  const std::vector<size_t> sortidcs = sorted_moidcs(hf);
+  const std::vector<size_t> sortidcs = sorted_moidcs(occupation_f, orben_f);
 
   // Use the sorted indices in dist_imo to fill o1 and v1
   m_n_orbs_alpha["o1"] = 0;
@@ -313,14 +317,14 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   if (m_n_orbs_alpha["o3"] > 0) subspaces_occupied.push_back("o3");
   subspaces_virtual.push_back("v1");
   if (m_n_orbs_alpha["v2"] > 0) subspaces_virtual.push_back("v2");
-  for (auto& s : subspaces_occupied) subspaces.push_back(s);
-  for (auto& s : subspaces_virtual) subspaces.push_back(s);
+  for (const auto& s : subspaces_occupied) subspaces.push_back(s);
+  for (const auto& s : subspaces_virtual) subspaces.push_back(s);
 
   //
   // Checks of the above orbital distribution for consistency
   // (we do not want to loose orbitals or electrons)
   //
-  for (size_t imo = 0; imo < n_f; ++imo) {
+  for (size_t imo = 0; imo < n_orbs_f; ++imo) {
     if (orig_subspace[imo] == "f") {
       throw runtime_error("Internal error: MO index " + std::to_string(imo) +
                           " not distributed.");
@@ -328,7 +332,8 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   }
   if (m_n_orbs_alpha["o2"] + m_n_orbs_beta["o2"] != core_orbitals.size()) {
     throw runtime_error(
-          "Internal error: Number of orbitals in o2 and number of desired core-occupied "
+          "Internal error: Number of orbitals in o2 and number of desired "
+          "core-occupied "
           "orbitals does not agree.");
   }
   if (m_n_orbs_alpha["o3"] + m_n_orbs_beta["o3"] != frozen_core_orbitals.size()) {
@@ -353,25 +358,22 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   }
   if (m_n_orbs_alpha["o1"] + m_n_orbs_alpha["o2"] + m_n_orbs_alpha["o3"] +
             m_n_orbs_alpha["v1"] + m_n_orbs_alpha["v2"] !=
-      hf.n_orbs_alpha()) {
+      n_orbs_f_alpha) {
     throw runtime_error(
-          "Internal error: Total number of alpha orbitals does not agree with number of "
-          "alpha orbitals in hf object.");
+          "Internal error: Total number of alpha orbitals does not agree with number "
+          "of alpha orbitals.");
   }
   if (m_n_orbs_beta["o1"] + m_n_orbs_beta["o2"] + m_n_orbs_beta["o3"] +
             m_n_orbs_beta["v1"] + m_n_orbs_beta["v2"] !=
-      hf.n_orbs_alpha()) {
+      n_orbs_f_alpha) {
     throw runtime_error(
           "Internal error: Total number of beta orbitals in o1, o2, o3 does not agree "
-          "with number of beta orbitals in hf object..");
+          "with number of beta orbitals.");
   }
 
   //
   // Orbital reordering (construct orbital order used in adcc)
   //
-  // Get the orbital energies:
-  std::vector<scalar_type> orben_f(n_f);
-  hf.orben_f(orben_f.data(), orben_f.size());
 
   // Sorting order for the subspaces:
   const std::vector<std::string> subspace_sort{"o3", "o2", "o1", "v1", "v2"};
@@ -400,18 +402,19 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
     return orben_f[i] < orben_f[j];
   };
 
-  // Do the actual sorting on the orig_index object. This sets up a mapping new order (in
-  // adcc) -> old order (in hf), i.e. what is needed in the map_index_hf_provider object.
+  // Do the actual sorting on the orig_index object. This sets up a mapping new order
+  // (in adcc) -> old order (in hf), i.e. what is needed in the map_index_hf_provider
+  // object.
   std::sort(orig_index.begin(), orig_index.end(), orbital_comparator);
   map_index_hf_provider["f"] = orig_index;
   // TODO Unsure whether inverses of map_index_hf_provider should be constructed
   //      and stored as well
 
   // Bring forward the orig_spin, orig_subspace, orig_irrep objects to the new ordering
-  std::vector<char> spin_of(n_f);
-  std::vector<std::string> subspace_of(n_f);
-  std::vector<std::string> irrep_of(n_f);
-  for (size_t imo = 0; imo < n_f; ++imo) {
+  std::vector<char> spin_of(n_orbs_f);
+  std::vector<std::string> subspace_of(n_orbs_f);
+  std::vector<std::string> irrep_of(n_orbs_f);
+  for (size_t imo = 0; imo < n_orbs_f; ++imo) {
     spin_of[imo]     = orig_spin[orig_index[imo]];
     subspace_of[imo] = orig_subspace[orig_index[imo]];
     irrep_of[imo]    = orig_irrep[orig_index[imo]];
@@ -421,7 +424,7 @@ MoSpaces::MoSpaces(const HartreeFockSolution_i& hf,
   // Setup a mapping subspace index -> index in the full space (both in adcc order)
   std::map<std::string, std::vector<size_t>> map_index_sub_to_full;
   for (const std::string& space : subspaces) {
-    for (size_t imo = 0; imo < n_f; ++imo) {
+    for (size_t imo = 0; imo < n_orbs_f; ++imo) {
       if (subspace_of[imo] == space) {
         map_index_sub_to_full[space].push_back(imo);
       }

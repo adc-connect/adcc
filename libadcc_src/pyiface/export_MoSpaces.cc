@@ -19,44 +19,66 @@
 #include <pybind11/pybind11.h>  // Python.h must be included first, see python docs
 
 #include "../MoSpaces.hh"
+#include "ndarray.hh"
 #include <pybind11/stl.h>
 
 namespace libadcc {
 
 namespace py = pybind11;
 
+namespace {
+ConstSpan<scalar_type> as_span(const NDArray<scalar_type, 1>& array,
+                               const std::string& name) {
+  if (!(array.flags() & py::array::c_style)) {
+    throw py::type_error(name + " must be a C-contiguous array.");
+  }
+  return {array.data(), static_cast<size_t>(array.size())};
+}
+}  // namespace
+
 void export_MoSpaces(py::module& m) {
   py::class_<MoSpaces, std::shared_ptr<MoSpaces>>(
         m, "MoSpaces",
         "Class setting up the molecular orbital index spaces and subspaces and exposing "
         "information about them. Python binding to :cpp:class:`libadcc::MoSpaces`.")
-        .def(py::init<const HartreeFockSolution_i&, std::shared_ptr<const AdcMemory>,
-                      std::vector<size_t>, std::vector<size_t>, std::vector<size_t>>(),
-             py::arg("hf"), py::arg("adcmem").none(false), py::arg("core_orbitals"),
-             py::arg("frozen_core_orbitals"), py::arg("frozen_virtuals"),
-             "Construct an MoSpaces object from a HartreeFockSolution_i, a pointer to\n"
-             "an AdcMemory object.\n"
+        .def(py::init([](const NDArray<scalar_type, 1>& occupation,
+                         const NDArray<scalar_type, 1>& orbital_energies, bool restricted,
+                         std::shared_ptr<const AdcMemory> adcmem,
+                         std::vector<size_t> core_orbitals,
+                         std::vector<size_t> frozen_core,
+                         std::vector<size_t> frozen_virtual) {
+               return std::make_shared<MoSpaces>(
+                     as_span(occupation, "occupation"),
+                     as_span(orbital_energies, "orbital_energies"), restricted,
+                     std::move(adcmem), std::move(core_orbitals), std::move(frozen_core),
+                     std::move(frozen_virtual));
+             }),
+             py::arg("occupation"), py::arg("orbital_energies"), py::arg("restricted"),
+             py::arg("adcmem").none(false), py::arg("core_orbitals"),
+             py::arg("frozen_core"), py::arg("frozen_virtual"),
+             "Construct an MoSpaces object from the occupation numbers and orbital\n"
+             "energies of all spin orbitals (host-program ordering: all alpha, then\n"
+             "all beta orbitals). Both arrays are only read during construction.\n"
              "\n"
+             "occupation        Occupation numbers (0 or 1), C-contiguous array.\n"
+             "orbital_energies  Orbital energies, C-contiguous array.\n"
+             "restricted        Are the orbitals the result of a restricted SCF, such\n"
+             "                  that alpha and beta orbitals share the spatial part.\n"
              "adcmem            ADC memory keep-alive object to be used in all Tensors\n"
              "                  constructed using this MoSpaces object.\n"
-             "core_orbitals     List of orbitals indices (in the full fock space, "
-             "original\n"
-             "                  ordering of the hf object), which defines the orbitals "
-             "to\n"
-             "                  be put into the core space, if any. The same number\n"
-             "                  of alpha and beta orbitals should be selected. These "
-             "will\n"
-             "                  be forcibly occupied.\n"
-             "frozen_core_orbitals\n"
-             "                  List of orbital indices, which define the frozen core,\n"
+             "core_orbitals     List of orbitals indices (in the full fock space,\n"
+             "                  original ordering of the host-program), which defines "
+             "                  the orbitals to be put into the core space, if any. The\n"
+             "                  same number of alpha and beta orbitals should be\n"
+             "                  selected. These will be forcibly occupied.\n"
+             "frozen_core       List of orbital indices, which define the frozen core,\n"
              "                  i.e. those occupied orbitals, which do not take part in\n"
              "                  the ADC calculation. The same number of alpha and beta\n"
              "                  orbitals has to be selected.\n"
-             "frozen_virtuals    List of orbital indices, which the frozen virtuals,\n"
+             "frozen_virtual    List of orbital indices, which the frozen virtuals,\n"
              "                  i.e. those virtual orbitals, which do not take part\n"
              "                  in the ADC calculation. The same number of alpha and "
-             "beta\n"
-             "                  orbitals has to be selected.\n")
+             "                  beta orbitals has to be selected.\n")
         //
         .def("n_orbs", &MoSpaces::n_orbs, py::arg("space"),
              "The number of orbitals in a particular orbital subspace")
@@ -89,11 +111,10 @@ void export_MoSpaces(py::module& m) {
         //
         .def_readonly(
               "map_index_hf_provider", &MoSpaces::map_index_hf_provider,
-              "Contains for each orbital space (e.g. f, o1) a mapping from the indices "
-              "used inside\nthe respective space to the molecular orbital index "
-              "convention used in the host\nprogram, i.e. to the ordering in which the "
-              "molecular orbitals have been exposed\nin the HartreeFockSolution_i object "
-              "passed on class construction.")
+              "Contains for each orbital space (e.g. f, o1) a mapping from the indices\n"
+              "used inside the respective space to the molecular orbital index\n"
+              "convention used in the host program, i.e. to the ordering of teh arrays\n"
+              "passed on construction.")
         .def_readonly(
               "map_block_start", &MoSpaces::map_block_start,
               "Contains for each orbital space the indices at which a new tensor block "

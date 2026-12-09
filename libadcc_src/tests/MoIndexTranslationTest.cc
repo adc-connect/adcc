@@ -18,7 +18,7 @@
 //
 
 #include "../MoIndexTranslation.hh"
-#include "HFSolutionMock.hh"
+#include "H2oMoData.hh"
 #include <catch2/catch.hpp>
 
 namespace libadcc {
@@ -27,17 +27,17 @@ namespace tests {
 TEST_CASE("Test MoIndexTranslation", "[MoIndexTranslation]") {
   using vecsize = std::vector<size_t>;
 
-  HFSolutionMock hf_h2o;
+  const H2oMoData h2o;
   auto adcmem_ptr = std::make_shared<AdcMemory>();
 
   //
   // Block size 16
   //
   SECTION("Block size 16") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    std::shared_ptr<MoSpaces> mospaces_ptr(new MoSpaces(tested, adcmem_ptr, {}, {}, {}));
+    std::shared_ptr<MoSpaces> mospaces_ptr(new MoSpaces(
+          h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {}));
 
     SECTION("Space o1o1") {
       MoIndexTranslation motrans(mospaces_ptr, "o1o1");
@@ -229,10 +229,10 @@ TEST_CASE("Test MoIndexTranslation", "[MoIndexTranslation]") {
   // Block size 4
   //
   SECTION("Block size 4") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 4;
+    const size_t block_size = 4;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    std::shared_ptr<MoSpaces> mospaces_ptr(new MoSpaces(tested, adcmem_ptr, {}, {}, {}));
+    std::shared_ptr<MoSpaces> mospaces_ptr(new MoSpaces(
+          h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {}));
 
     SECTION("Space o1o1") {
       MoIndexTranslation motrans(mospaces_ptr, "o1o1");
@@ -361,11 +361,10 @@ TEST_CASE("Test MoIndexTranslation", "[MoIndexTranslation]") {
   }  // Block size 4
 
   SECTION("Scattered CVS space") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    std::shared_ptr<MoSpaces> mospaces_ptr(
-          new MoSpaces(tested, adcmem_ptr, {3, 8}, {}, {}));
+    std::shared_ptr<MoSpaces> mospaces_ptr(new MoSpaces(
+          h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {3, 8}, {}, {}));
 
     SECTION("Space o1o1") {
       MoIndexTranslation motrans(mospaces_ptr, "o1o1");

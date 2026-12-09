@@ -18,21 +18,20 @@
 //
 
 #include "../MoSpaces.hh"
-#include "HFSolutionMock.hh"
+#include "H2oMoData.hh"
 #include <catch2/catch.hpp>
 
 namespace libadcc {
 namespace tests {
 
 TEST_CASE("Test MoSpaces", "[MoSpaces]") {
-  HFSolutionMock hf_h2o;
+  const H2oMoData h2o;
   auto adcmem_ptr = std::make_shared<AdcMemory>();
 
   SECTION("Block size 16") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -79,10 +78,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // block size 16
 
   SECTION("Block size 4") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 4;
+    const size_t block_size = 4;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -123,10 +121,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // block size 4
 
   SECTION("Block size 16, 1 core (lowest)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {0, 7}, {}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {0, 7}, {}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -173,10 +170,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 core, lowest
 
   SECTION("Block size 16, 1 core (scattered)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {3, 8}, {}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {3, 8}, {}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -223,10 +219,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 core, scattered
 
   SECTION("1 frozen virtual, highest") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {}, {6, 13});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {6, 13});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -273,10 +268,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 frozen virtual (highest)
 
   SECTION("1 frozen virtual, scattered") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {}, {5, 11});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {}, {5, 11});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -323,10 +317,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 frozen virtual (scattered)
 
   SECTION("Block size 16, 1 frozen core (lowest)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {0, 7}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {0, 7}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -373,10 +366,9 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 frozen core, lowest
 
   SECTION("Block size 16, 1 frozen core (scattered)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {}, {6, 8}, {});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {}, {6, 8}, {});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -423,10 +415,10 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 frozen core, scattered
 
   SECTION("Block size 16, 1 frozen core, 1 core, 1 frozen virtual (logical)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
-    MoSpaces mo(tested, adcmem_ptr, {1, 8}, {0, 7}, {6, 13});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {1, 8}, {0, 7},
+                {6, 13});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});
@@ -485,11 +477,11 @@ TEST_CASE("Test MoSpaces", "[MoSpaces]") {
   }  // 1 frozen core, 1 core, 1 frozen virtual, logical
 
   SECTION("Block size 16, 1 frozen core, 1 core, 1 frozen virtual (scattered)") {
-    const HFSolutionMock& tested = hf_h2o;
-    const size_t block_size      = 16;
+    const size_t block_size = 16;
     adcmem_ptr->initialise("/tmp", block_size, "standard");
     //                               core   fzcore   fzvirt
-    MoSpaces mo(tested, adcmem_ptr, {3, 9}, {1, 8}, {4, 10});
+    MoSpaces mo(h2o.occupation, h2o.orben, h2o.restricted, adcmem_ptr, {3, 9}, {1, 8},
+                {4, 10});
 
     CHECK(mo.point_group == "C1");
     CHECK(mo.irreps == std::vector<std::string>{"A"});

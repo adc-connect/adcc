@@ -19,7 +19,7 @@
 
 #pragma once
 #include "AdcMemory.hh"
-#include "HartreeFockSolution_i.hh"
+#include "ConstSpan.hh"
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -99,7 +99,7 @@ struct MoSpaces {
   /** Contains for each orbital space (e.g. f, o1) a mapping from the indices used inside
    *  the respective space to the molecular orbital index convention used in the host
    *  program, i.e. to the ordering in which the molecular orbitals have been exposed
-   *  in the HartreeFockSolution_i or HfProvider object.
+   *  in the arrays passed on construction.
    */
   std::map<std::string, std::vector<size_t>> map_index_hf_provider;
 
@@ -118,20 +118,21 @@ struct MoSpaces {
    */
   std::map<std::string, std::vector<char>> map_block_spin;
 
-  //
-  // Construction / export
-  //
-  /** Construct an MoSpaces object from a HartreeFockSolution_i, a pointer to
-   *  an AdcMemory object.
+  /** Construct an MoSpaces object from the occupation and orbital energies of the
+   * full fock space (host-program ordering: all alpha, then all beta orbitals).
    *
-   *  \param hf                HartreeFockSolution_i object to use
+   *  \param occupation_f      Occupation numbers (0 or 1), length n_orbs (even). Only
+   *                           read during construction, not stored.
+   *  \param orben_f           Orbital energies, length n_orbs (even). Only read during
+   *                           construction, not stored.
+   *  \param restricted        Do alpha and beta orbitals share the spatial part
    *  \param adcmem_ptr        ADC memory keep-alive object to be used in all Tensors
    *                           constructed using this MoSpaces object.
    *  \param core_orbitals     List of orbitals indices (in the full fock space, original
-   *                           ordering of the hf object), which defines the orbitals to
-   *                           be put into the core space, if any. The same number
-   *                           of alpha and beta orbitals should be selected. These will
-   *                           be forcibly occupied.
+   *                           ordering of the host-program), which defines the orbitals
+   *                           to be put into the core space, if any. The same number of
+   *                           alpha and beta orbitals should be selected. These will be
+   *                           forcibly occupied.
    *  \param frozen_core_orbitals
    *                           List of orbital indices, which define the frozen core,
    *                           i.e. those occupied orbitals, which do not take part in
@@ -142,7 +143,8 @@ struct MoSpaces {
    *                           in the ADC calculation. The same number of alpha and beta
    *                           orbitals has to be selected.
    */
-  MoSpaces(const HartreeFockSolution_i& hf, std::shared_ptr<const AdcMemory> adcmem_ptr,
+  MoSpaces(ConstSpan<scalar_type> occupation_f, ConstSpan<scalar_type> orben_f,
+           bool restricted, std::shared_ptr<const AdcMemory> adcmem_ptr,
            std::vector<size_t> core_orbitals, std::vector<size_t> frozen_core_orbitals,
            std::vector<size_t> frozen_virtuals);
 
