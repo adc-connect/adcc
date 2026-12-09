@@ -33,9 +33,8 @@ namespace libadcc {
  * \param buffer  Flat output buffer to write into.
  * \param size    Number of elements buffer holds.
  */
-using BlockFiller =
-      std::function<void(const std::vector<std::pair<size_t, size_t>>& ranges,
-                         const std::vector<size_t>& strides, scalar_type* buffer,
-                         size_t size)>;
+using BlockFiller = std::function<void(
+      const std::vector<std::pair<size_t, size_t>>& ranges,
+      const std::vector<size_t>& strides, scalar_type* buffer, size_t size)>;
 
 }  // namespace libadcc

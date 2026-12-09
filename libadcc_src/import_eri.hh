@@ -18,30 +18,25 @@
 //
 
 #pragma once
-#include "HartreeFockSolution_i.hh"
-#include "MoIndexTranslation.hh"
+#include "BlockFiller.hh"
+#include "MoSpaces.hh"
 #include "Tensor.hh"
+#include "config.hh"
+#include <memory>
+#include <string>
 
 namespace libadcc {
 
-/** Import anti-symmetrised electron repulsion tensor directly from the
- * HartreeFockSolution_i object */
-std::shared_ptr<Tensor> import_eri_asym_direct(const HartreeFockSolution_i& hf,
-                                               const MoIndexTranslation& idxtrans,
-                                               bool symmetry_check_on_import);
-
-/** Import anti-symmetrised electron repulsion tensor by first importing the normal one
- * in chemist's indexing convention and then performing the antisymmetrisation
- */
-std::shared_ptr<Tensor> import_eri_chem_then_asym_fast(const HartreeFockSolution_i& hf,
-                                                       const MoIndexTranslation& idxtrans,
-                                                       bool symmetry_check_on_import);
-
-/** Import anti-symmetrised electron repulsion tensor by first importing the normal one
- * in chemist's indexing convention and then performing the antisymmetrisation and the
- * index reordering on the fly */
-std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& hf,
-                                                  const MoIndexTranslation& idxtrans,
-                                                  bool symmetry_check_on_import);
+/** Import the (antisymmetrised) electron-repulsion integral tensor in physicists'
+ *  indexing convention for the given four-space MO string (e.g. "o1o1v1v1").
+ *
+ *  If phys_asym is true, fill_eri supplies the antisymmetrised ERI directly in
+ *  physicists' indexing convention. Otherwise fill_eri supplies the
+ *  non-antisymmetrised ERI in chemists' indexing convention, and the
+ *  antisymmetrisation is performed internally. */
+std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_asym,
+                                   const std::shared_ptr<const MoSpaces>& mo_ptr,
+                                   const std::string& space, real_type symmetry_tolerance,
+                                   bool symmetry_check_on_import);
 
 }  // namespace libadcc

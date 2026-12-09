@@ -478,32 +478,27 @@ std::shared_ptr<Tensor> ReferenceState::eri(const std::string& space) const {
   const auto itfound = m_eri.find(space);
   if (itfound != m_eri.end()) return itfound->second;
 
-  std::unique_ptr<MoIndexTranslation> trans_ptr;
-  try {
-    trans_ptr.reset(new MoIndexTranslation(m_mo_ptr, space));
-  } catch (const invalid_argument& inv) {
-    throw invalid_argument("Invalid ERI space string: " + std::string(inv.what()));
-  }
-  if (trans_ptr->ndim() != 4) {
-    throw invalid_argument("Invalid ERI space string" + space +
-                           ": Needs to consist of exactly 4 spaces.");
-  }
-
-  // Branch off to three different ways to import the tensor, depending on the
-  // capabilities of the HartreFockSolution_i and the block to be imported.
   RecordTime rec(m_timer, "import/eri/" + space);
-  const std::vector<std::string>& ss = trans_ptr->subspaces();
-  if (m_hfsoln_ptr->has_eri_phys_asym_ffff()) {
-    m_eri[space] =
-          import_eri_asym_direct(*m_hfsoln_ptr, *trans_ptr, m_symmetry_check_on_import);
-  } else if (ss[2] == ss[3] || ss[0] == ss[1]) {
-    m_eri[space] = import_eri_chem_then_asym_fast(*m_hfsoln_ptr, *trans_ptr,
-                                                  m_symmetry_check_on_import);
-  } else {
-    m_eri[space] = import_eri_chem_then_asym(*m_hfsoln_ptr, *trans_ptr,
-                                             m_symmetry_check_on_import);
-  }
-  m_eri[space]->set_immutable();
+  const HartreeFockSolution_i& hf = *m_hfsoln_ptr;
+
+  // Adapt the old HartreeFockSolution_i eri_ffff/eri_phys_asym_ffff interface
+  // (identical signature for both) to a BlockFiller for import_eri.
+  auto wrap = [&hf](auto fill_fn) {
+    return [&hf, fill_fn](const std::vector<std::pair<size_t, size_t>>& ranges,
+                          const std::vector<size_t>& strides, scalar_type* buffer,
+                          size_t size) {
+      (hf.*fill_fn)(ranges[0].first, ranges[0].second, ranges[1].first, ranges[1].second,
+                    ranges[2].first, ranges[2].second, ranges[3].first, ranges[3].second,
+                    strides[0], strides[1], strides[2], strides[3], buffer, size);
+    };
+  };
+
+  const bool phys_asym = hf.has_eri_phys_asym_ffff();
+  BlockFiller fill_eri = phys_asym ? wrap(&HartreeFockSolution_i::eri_phys_asym_ffff)
+                                   : wrap(&HartreeFockSolution_i::eri_ffff);
+  m_eri[space]         = import_eri(fill_eri, phys_asym, m_mo_ptr, space, hf.conv_tol(),
+                                    m_symmetry_check_on_import);
+  hf.flush_cache();
   return m_eri[space];
 }
 

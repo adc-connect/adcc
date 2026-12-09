@@ -18,21 +18,25 @@
 //
 
 #include "import_eri.hh"
+#include "MoIndexTranslation.hh"
+#include "exceptions.hh"
 #include "make_symmetry.hh"
 
 namespace libadcc {
 namespace {
+
 /** Import (non-antisymmetrised) electron repulsion tensor in the physicists' indexing
- *  convention by importing from the HartreeFockSolution_i ERI interface
- *  (which is in chemist's indexing convention) using appropriately permuted strides. */
-std::shared_ptr<Tensor> import_eri_symm_from_chem(const HartreeFockSolution_i& hf,
+ *  convention by importing in chemist's indexing convention using appropriately
+ *  permuted strides. */
+std::shared_ptr<Tensor> import_eri_symm_from_chem(const BlockFiller& fill_eri_ffff,
                                                   const MoIndexTranslation& idxtrans,
+                                                  real_type symmetry_tolerance,
                                                   bool symmetry_check_on_import) {
   std::shared_ptr<Symmetry> sym_ptr =
         make_symmetry_eri_symm(idxtrans.mospaces_ptr(), idxtrans.space());
   std::shared_ptr<Tensor> eri = make_tensor_zero(sym_ptr);
 
-  auto gen_translate_chem = [&idxtrans, &hf](
+  auto gen_translate_chem = [&idxtrans, &fill_eri_ffff](
                                   const std::vector<std::pair<size_t, size_t>>& block,
                                   scalar_type* buffer) {
     // Strides, which should be used to write data to buffer
@@ -56,32 +60,31 @@ std::shared_ptr<Tensor> import_eri_symm_from_chem(const HartreeFockSolution_i& h
       }
       const size_t size = buffer_size - offset;
 
-      // eri_ffff returns the (non-antisymmetrised) ERIs in Chemists' notation,
+      // fill_eri_ffff returns the (non-antisymmetrised) ERIs in chemists' notation,
       // so the integral <01|23> = (02|13) needs to be imported
-      hf.eri_ffff(hfidx.axis(0).start(), hfidx.axis(0).end(),      //
-                  hfidx.axis(2).start(), hfidx.axis(2).end(),      //
-                  hfidx.axis(1).start(), hfidx.axis(1).end(),      //
-                  hfidx.axis(3).start(), hfidx.axis(3).end(),      //
-                  strides[0], strides[2], strides[1], strides[3],  //
-                  buffer + offset, size);
+      fill_eri_ffff({{hfidx.axis(0).start(), hfidx.axis(0).end()},
+                     {hfidx.axis(2).start(), hfidx.axis(2).end()},
+                     {hfidx.axis(1).start(), hfidx.axis(1).end()},
+                     {hfidx.axis(3).start(), hfidx.axis(3).end()}},
+                    {strides[0], strides[2], strides[1], strides[3]}, buffer + offset,
+                    size);
     }
   };
-  eri->import_from(gen_translate_chem, hf.conv_tol(), symmetry_check_on_import);
-  hf.flush_cache();
+  eri->import_from(gen_translate_chem, symmetry_tolerance, symmetry_check_on_import);
   return eri;
 }
-}  // namespace
 
-/** Import anti-symmetrised electron repulsion tensor directly from the
- * HartreeFockSolution_i object */
-std::shared_ptr<Tensor> import_eri_asym_direct(const HartreeFockSolution_i& hf,
+/** Import anti-symmetrised electron repulsion tensor directly via
+ *  fill_eri_phys_asym_ffff */
+std::shared_ptr<Tensor> import_eri_asym_direct(const BlockFiller& fill_eri_phys_asym_ffff,
                                                const MoIndexTranslation& idxtrans,
+                                               real_type symmetry_tolerance,
                                                bool symmetry_check_on_import) {
   std::shared_ptr<Symmetry> sym_ptr =
         make_symmetry_eri(idxtrans.mospaces_ptr(), idxtrans.space());
   std::shared_ptr<Tensor> eri = make_tensor_zero(sym_ptr);
 
-  auto eri_generator = [&idxtrans, &hf](
+  auto eri_generator = [&idxtrans, &fill_eri_phys_asym_ffff](
                              const std::vector<std::pair<size_t, size_t>>& block,
                              scalar_type* buffer) {
     // Strides, which should be used to write data to buffer
@@ -104,29 +107,27 @@ std::shared_ptr<Tensor> import_eri_asym_direct(const HartreeFockSolution_i& hf,
         offset += (bidx.axis(i).start() - block[i].first) * strides[i];
       }
       const size_t size = buffer_size - offset;
-      hf.eri_phys_asym_ffff(hfidx.axis(0).start(), hfidx.axis(0).end(),      //
-                            hfidx.axis(1).start(), hfidx.axis(1).end(),      //
-                            hfidx.axis(2).start(), hfidx.axis(2).end(),      //
-                            hfidx.axis(3).start(), hfidx.axis(3).end(),      //
-                            strides[0], strides[1], strides[2], strides[3],  //
-                            buffer + offset, size);
+      fill_eri_phys_asym_ffff({{hfidx.axis(0).start(), hfidx.axis(0).end()},
+                               {hfidx.axis(1).start(), hfidx.axis(1).end()},
+                               {hfidx.axis(2).start(), hfidx.axis(2).end()},
+                               {hfidx.axis(3).start(), hfidx.axis(3).end()}},
+                              strides, buffer + offset, size);
     }
   };
-  eri->import_from(eri_generator, hf.conv_tol(), symmetry_check_on_import);
-  hf.flush_cache();
+  eri->import_from(eri_generator, symmetry_tolerance, symmetry_check_on_import);
   return eri;
 }
 
 /** Import anti-symmetrised electron repulsion tensor by first importing the normal one
- * in chemist's indexing convention and then performing the antisymmetrisation
- */
-std::shared_ptr<Tensor> import_eri_chem_then_asym_fast(const HartreeFockSolution_i& hf,
+ *  in chemist's indexing convention and then performing the antisymmetrisation */
+std::shared_ptr<Tensor> import_eri_chem_then_asym_fast(const BlockFiller& fill_eri_ffff,
                                                        const MoIndexTranslation& idxtrans,
+                                                       real_type symmetry_tolerance,
                                                        bool symmetry_check_on_import) {
   // First import the (non-antisymmetrised) ERI in physicists' indexing convention.
   // This is done from the chemists' indexing convention by using strides.
-  std::shared_ptr<Tensor> eri_symm =
-        import_eri_symm_from_chem(hf, idxtrans, symmetry_check_on_import);
+  std::shared_ptr<Tensor> eri_symm = import_eri_symm_from_chem(
+        fill_eri_ffff, idxtrans, symmetry_tolerance, symmetry_check_on_import);
 
   // Antisymmetrise permuting either 0th and 1st or 2nd and 3rd index
   // Multiply by 2, because the antisymmetrisation below includes a factor (1/2)
@@ -140,14 +141,14 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym_fast(const HartreeFockSolution
           "import_eri_chem_then_asym_fast only supported if subspaces[0] == subspaces[1] "
           "or subspaces[2] == subspaces[3].");
   }
-  return eri_symm;
 }
 
 /** Import anti-symmetrised electron repulsion tensor by first importing the normal one
- * in chemist's indexing convention and then performing the antisymmetrisation and the
- * index reordering on the fly */
-std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& hf,
+ *  in chemist's indexing convention and then performing the antisymmetrisation and the
+ *  index reordering on the fly */
+std::shared_ptr<Tensor> import_eri_chem_then_asym(const BlockFiller& fill_eri_ffff,
                                                   const MoIndexTranslation& idxtrans,
+                                                  real_type symmetry_tolerance,
                                                   bool symmetry_check_on_import) {
   std::shared_ptr<Symmetry> sym_ptr =
         make_symmetry_eri(idxtrans.mospaces_ptr(), idxtrans.space());
@@ -156,8 +157,8 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& h
   // Dummy generator to import translating from chem -> phys and antisymmetrising
   // at the same time.
   auto gen_translate_chem_asym =
-        [&idxtrans, &hf](const std::vector<std::pair<size_t, size_t>>& block,
-                         scalar_type* buffer) {
+        [&idxtrans, &fill_eri_ffff](const std::vector<std::pair<size_t, size_t>>& block,
+                                    scalar_type* buffer) {
           std::vector<RangeMapping> mappings = idxtrans.map_range_to_hf_provider(block);
 
           // Strides, which should be used to write data to buffer in physicists' order
@@ -197,14 +198,14 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& h
               // Into buffer we write the first ERI block, keeping in mind that we have
               // to permute the strides and axes in order to translate from chemist's to
               // physicist's notation.
-              hf.eri_ffff(hfidx.axis(0).start(), hfidx.axis(0).end(),      // axis 0
-                          hfidx.axis(2).start(), hfidx.axis(2).end(),      // axis 2
-                          hfidx.axis(1).start(), hfidx.axis(1).end(),      // axis 1
-                          hfidx.axis(3).start(), hfidx.axis(3).end(),      // axis 3
-                          strides[0], strides[2], strides[1], strides[3],  //
-                          buffer + offset, size);
+              fill_eri_ffff({{hfidx.axis(0).start(), hfidx.axis(0).end()},   // axis 0
+                             {hfidx.axis(2).start(), hfidx.axis(2).end()},   // axis 2
+                             {hfidx.axis(1).start(), hfidx.axis(1).end()},   // axis 1
+                             {hfidx.axis(3).start(), hfidx.axis(3).end()}},  // axis 3
+                            {strides[0], strides[2], strides[1], strides[3]},
+                            buffer + offset, size);
             } else {
-              // Fill buffer with zeros at the locations the above hf.eri_ffff
+              // Fill buffer with zeros at the locations the above fill_eri_ffff
               // call would set.
               for (size_t i0 = 0; i0 < bidx.axis(0).length(); ++i0) {
                 for (size_t i1 = 0; i1 < bidx.axis(1).length(); ++i1) {
@@ -231,12 +232,12 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& h
               std::vector<scalar_type> other(o_strides[0] * bidx.axis(0).length());
 
               // Into the "other" buffer, we import the second ERI block
-              hf.eri_ffff(hfidx.axis(1).start(), hfidx.axis(1).end(),  // axis 1
-                          hfidx.axis(2).start(), hfidx.axis(2).end(),  // axis 2
-                          hfidx.axis(0).start(), hfidx.axis(0).end(),  // axis 0
-                          hfidx.axis(3).start(), hfidx.axis(3).end(),  // axis 3
-                          o_strides[1], o_strides[2], o_strides[0], o_strides[3],  //
-                          other.data(), other.size());
+              fill_eri_ffff({{hfidx.axis(1).start(), hfidx.axis(1).end()},   // axis 1
+                             {hfidx.axis(2).start(), hfidx.axis(2).end()},   // axis 2
+                             {hfidx.axis(0).start(), hfidx.axis(0).end()},   // axis 0
+                             {hfidx.axis(3).start(), hfidx.axis(3).end()}},  // axis 3
+                            {o_strides[1], o_strides[2], o_strides[0], o_strides[3]},
+                            other.data(), other.size());
 
               // In-place form the right result in the buffer:
               for (size_t i0 = 0; i0 < bidx.axis(0).length(); ++i0) {
@@ -256,12 +257,46 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym(const HartreeFockSolution_i& h
                   }  // i2
                 }  // i1
               }  // i0
-
             }  // need_1203
           }  // map : mappings
         };
-  eri->import_from(gen_translate_chem_asym, hf.conv_tol(), symmetry_check_on_import);
-  hf.flush_cache();
+  eri->import_from(gen_translate_chem_asym, symmetry_tolerance, symmetry_check_on_import);
+  return eri;
+}
+
+}  // namespace
+
+std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_asym,
+                                   const std::shared_ptr<const MoSpaces>& mo_ptr,
+                                   const std::string& space, real_type symmetry_tolerance,
+                                   bool symmetry_check_on_import) {
+  std::unique_ptr<MoIndexTranslation> trans_ptr;
+  try {
+    trans_ptr.reset(new MoIndexTranslation(mo_ptr, space));
+  } catch (const invalid_argument& inv) {
+    throw invalid_argument("Invalid ERI space string: " + std::string(inv.what()));
+  }
+  MoIndexTranslation& idxtrans = *trans_ptr;
+  if (idxtrans.ndim() != 4) {
+    throw invalid_argument("Invalid ERI space string " + space +
+                           ": Needs to consist of exactly 4 spaces.");
+  }
+
+  // Branch off to three different ways to import the tensor, depending on the
+  // capabilities of the host program and the block to be imported.
+  const std::vector<std::string>& ss = idxtrans.subspaces();
+  std::shared_ptr<Tensor> eri;
+  if (phys_asym) {
+    eri = import_eri_asym_direct(fill_eri, idxtrans, symmetry_tolerance,
+                                 symmetry_check_on_import);
+  } else if (ss[2] == ss[3] || ss[0] == ss[1]) {
+    eri = import_eri_chem_then_asym_fast(fill_eri, idxtrans, symmetry_tolerance,
+                                         symmetry_check_on_import);
+  } else {
+    eri = import_eri_chem_then_asym(fill_eri, idxtrans, symmetry_tolerance,
+                                    symmetry_check_on_import);
+  }
+  eri->set_immutable();
   return eri;
 }
 
