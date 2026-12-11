@@ -21,6 +21,7 @@
 #include "../BlockFiller.hh"
 #include "../config.hh"
 #include "../exceptions.hh"
+#include "../import_eri.hh"
 #include "../import_fock.hh"
 #include "ndarray.hh"
 #include <array>
@@ -33,6 +34,9 @@ namespace {
 
 using PyFiller2D = py::typing::Callable<void(py::typing::Tuple<py::slice, py::slice>,
                                              NDArray<scalar_type, 2>)>;
+using PyFiller4D = py::typing::Callable<void(
+      py::typing::Tuple<py::slice, py::slice, py::slice, py::slice>,
+      NDArray<scalar_type, 4>)>;
 
 /** Wrap a python fill callback '(slices, out) -> None' as a BlockFiller.
  * The callback has to receive a writeable view into the buffer without any copies.*/
@@ -98,6 +102,31 @@ void export_import_hf(py::module& m) {
         "return None.\n"
         "mospaces  MoSpaces object\n"
         "space     Space string of the block\n"
+        "symmetry_tolerance  Tolerance for the symmetry check and for treating blocks as "
+        "zero\n"
+        "symmetry_check_on_import  Whether to check the symmetry of the imported data");
+  m.def(
+        "import_eri",
+        [](PyFiller4D filler, bool phys_antisym_filler,
+           std::shared_ptr<const MoSpaces> mospaces, const std::string& space,
+           real_type symmetry_tolerance, bool symmetry_check_on_import) {
+          return import_eri(wrap_filler<4>(filler), phys_antisym_filler, mospaces, space,
+                            symmetry_tolerance, symmetry_check_on_import);
+        },
+        py::arg("filler"), py::arg("phys_antisym_filler"),
+        py::arg("mospaces").none(false), py::arg("space"), py::arg("symmetry_tolerance"),
+        py::arg("symmetry_check_on_import"),
+        "Import the antisymmetrised ERI block ``space`` (e.g. ``o1o1v1v1``) in "
+        "physicists' notation as an immutable Tensor.\n\n"
+        "filler      Callback ``filler(slices, out)`` writing the ERI entries for "
+        "``slices`` (host-program spin-orbital indices) in place into ``out``. Must "
+        "return None. If ``phys_antisym_filler`` is True, ``filler`` is expected to "
+        "supply the antisymmetrised ERI in physicists' notation <pq||rs>. Otherwise it "
+        "supplies the plain ERI in chemists' notation (pq|rs), and the "
+        "antisymmetrisation is done internally.\n"
+        "phys_antisym_filler  Selects the convention of ``filler`` (see above)\n"
+        "mospaces  MoSpaces object\n"
+        "space     Space string of the block (4 spaces)\n"
         "symmetry_tolerance  Tolerance for the symmetry check and for treating blocks as "
         "zero\n"
         "symmetry_check_on_import  Whether to check the symmetry of the imported data");

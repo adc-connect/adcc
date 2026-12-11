@@ -30,11 +30,11 @@ namespace libadcc {
 /** Import the (antisymmetrised) electron-repulsion integral tensor in physicists'
  *  indexing convention for the given four-space MO string (e.g. "o1o1v1v1").
  *
- *  If phys_asym is true, fill_eri supplies the antisymmetrised ERI directly in
- *  physicists' indexing convention. Otherwise fill_eri supplies the
+ *  If phys_antisym_filler is true, fill_eri supplies the antisymmetrised ERI directly in
+ *  physicists' indexing convention. Otherwise fill_eri is expected to supply the
  *  non-antisymmetrised ERI in chemists' indexing convention, and the
  *  antisymmetrisation is performed internally. */
-std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_asym,
+std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_antisym_filler,
                                    const std::shared_ptr<const MoSpaces>& mo_ptr,
                                    const std::string& space, real_type symmetry_tolerance,
                                    bool symmetry_check_on_import);

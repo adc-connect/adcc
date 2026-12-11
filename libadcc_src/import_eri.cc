@@ -266,7 +266,7 @@ std::shared_ptr<Tensor> import_eri_chem_then_asym(const BlockFiller& fill_eri_ff
 
 }  // namespace
 
-std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_asym,
+std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_antisym_filler,
                                    const std::shared_ptr<const MoSpaces>& mo_ptr,
                                    const std::string& space, real_type symmetry_tolerance,
                                    bool symmetry_check_on_import) {
@@ -286,7 +286,7 @@ std::shared_ptr<Tensor> import_eri(const BlockFiller& fill_eri, bool phys_asym,
   // capabilities of the host program and the block to be imported.
   const std::vector<std::string>& ss = idxtrans.subspaces();
   std::shared_ptr<Tensor> eri;
-  if (phys_asym) {
+  if (phys_antisym_filler) {
     eri = import_eri_asym_direct(fill_eri, idxtrans, symmetry_tolerance,
                                  symmetry_check_on_import);
   } else if (ss[2] == ss[3] || ss[0] == ss[1]) {
