@@ -22,6 +22,7 @@
 #include "TensorImpl/as_lt_symmetry.hh"
 #include "TensorImpl/get_block_starts.hh"
 #include "shape_to_string.hh"
+#include <algorithm>
 
 // Change visibility of libtensor singletons to public
 #pragma GCC visibility push(default)
@@ -1419,27 +1420,27 @@ void TensorImpl<N>::import_from(const scalar_type* memptr, size_t size,
         strides_full[idim - 1] = strides_full[idim] * shape()[idim];
       }
 
-      // Dimensionalities for access into the small ptr
-      std::array<size_t, N> dim_ptr;
-      for (size_t idim = 0; idim != N; ++idim) {
-        dim_ptr[idim] = range[idim].second - range[idim].first;
-      }
+      // The last axis is contiguous in memptr and in ptr (we just hardcoded the strides
+      // to 1 above and the old code also did it for ptr).
+      // Thus we can copy one row at a time.
+      const size_t row_length = range[N - 1].second - range[N - 1].first;
+      std::array<size_t, N> idx;
+      for (size_t idim = 0; idim < N; ++idim) idx[idim] = range[idim].first;
+      while (true) {
+        // copy the row starting at idx and advance ptr to point at the start of the next
+        // row
+        size_t offset = 0;
+        for (size_t idim = 0; idim < N; ++idim) offset += strides_full[idim] * idx[idim];
+        ptr = std::copy_n(memptr + offset, row_length, ptr);
 
-      // Strides for accessing the small ptr
-      std::array<size_t, N> strides_ptr;
-      strides_ptr[N - 1] = 1;
-      for (size_t idim = N - 1; idim > 0; --idim) {
-        strides_ptr[idim - 1] = strides_ptr[idim] * dim_ptr[idim];
-      }
-      const size_t size_ptr = strides_ptr[0] * dim_ptr[0];
-
-      for (size_t iabs = 0; iabs < size_ptr; ++iabs) {
-        size_t full_abs = 0;
-        for (size_t idim = 0; idim != N; ++idim) {
-          size_t idx = range[idim].first + (iabs / strides_ptr[idim]) % dim_ptr[idim];
-          full_abs += strides_full[idim] * idx;
+        // next row: advance leading N - 1 indices. idx[N - 1] stays, because we copied
+        // the whole range for the last axis
+        size_t idim = N - 1;
+        for (; idim > 0; --idim) {
+          if (++idx[idim - 1] < range[idim - 1].second) break;
+          idx[idim - 1] = range[idim - 1].first;
         }
-        ptr[iabs] = memptr[full_abs];
+        if (idim == 0) return;
       }
     };
     import_from(fast_importer, tolerance, false);
