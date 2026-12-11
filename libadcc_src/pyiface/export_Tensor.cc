@@ -112,7 +112,7 @@ static py::array_t<scalar_type> Tensor_to_ndarray(const Tensor& self) {
 
 static ten_ptr Tensor_from_ndarray_tol(
       ten_ptr self, py::array_t<scalar_type, py::array::c_style> in_array,
-      double symmetry_tolerance) {
+      double symmetry_tolerance, bool symmetry_check) {
   py::ssize_t nd = in_array.ndim();
   if (nd < 1) throw invalid_argument("Cannot import from 0D array.");
 
@@ -120,13 +120,13 @@ static ten_ptr Tensor_from_ndarray_tol(
   for (py::ssize_t i = 0; i < nd; ++i) pysize *= in_array.shape(i);
 
   const size_t size = static_cast<size_t>(pysize);
-  self->import_from(in_array.data(), size, symmetry_tolerance);
+  self->import_from(in_array.data(), size, symmetry_tolerance, symmetry_check);
   return self;
 }
 
 static ten_ptr Tensor_from_ndarray(
       ten_ptr self, py::array_t<scalar_type, py::array::c_style> in_array) {
-  return Tensor_from_ndarray_tol(self, in_array, 0.0);
+  return Tensor_from_ndarray_tol(self, in_array, 0.0, true);
 }
 
 static ten_ptr Tensor_set_random(ten_ptr self) {
@@ -477,10 +477,13 @@ void export_Tensor(py::module& m) {
         .def("set_from_ndarray", &Tensor_from_ndarray, py::arg("in_array"),
              "Set all tensor elements from a standard np::ndarray by making a copy.")
         .def("set_from_ndarray", &Tensor_from_ndarray_tol, py::arg("in_array"),
-             py::arg("symmetry_tolerance"),
+             py::arg("symmetry_tolerance"), py::kw_only(),
+             py::arg("symmetry_check") = true,
              "Set all tensor elements from a standard np::ndarray by making a copy. "
-             "Provide an optional tolerance argument to increase the tolerance for the "
-             "check for symmetry consistency.")
+             "symmetry_tolerance is the tolerance of the symmetry_check and decides "
+             "which blocks are stored as zero. With symmetry_check=False only the "
+             "canonical symmetry-allowed blocks are read from in_array. Data in all "
+             "other blocks is ignored without a check.")
         .def("describe_symmetry", &Tensor::describe_symmetry,
              "Return a string providing a hopefully descriptive representation of the "
              "symmetry information stored inside the tensor.")
