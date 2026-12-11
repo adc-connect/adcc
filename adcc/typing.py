@@ -59,6 +59,8 @@ GaugeOrigin = NamedOrigin | Coordinate
 # Embedding environment models
 Environment = Literal["pe", "pcm"]
 
+Spin = Literal["a", "b"]
+
 # Properties (composed of adcc types)
 # quotes: cannot evaluate this type at runtime
 DipoleLike: TypeAlias = "tuple[OneParticleOperator, OneParticleOperator, OneParticleOperator]"

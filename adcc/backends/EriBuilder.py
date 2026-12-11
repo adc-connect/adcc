@@ -23,13 +23,12 @@ from dataclasses import dataclass
 from itertools import product
 from typing import Literal, TypeAlias, TypeGuard
 
-from ..typing import Array4D, Slices4D
+from ..typing import Array4D, Slices4D, Spin
 
 IntSlice: TypeAlias = "slice[int, int, int]"
 IntSlice4D = tuple[IntSlice, IntSlice, IntSlice, IntSlice]
 Block = Literal["O", "V"]
 Block4D = tuple[Block, Block, Block, Block]
-Spin = Literal["a", "b"]
 Spin4D = tuple[Spin, Spin, Spin, Spin]
 
 
