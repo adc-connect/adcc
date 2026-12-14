@@ -30,6 +30,7 @@ from .backends import OperatorIntegralProvider
 from .block import split_spaces
 from .functions import einsum
 from .misc import cached_member_function, cached_property
+from .MoCoefficients import MoCoefficients
 from .MoSpaces import MoSpaces
 from .NParticleOperator import OperatorSymmetry
 from .OneParticleDensity import OneParticleDensity
@@ -306,17 +307,12 @@ class OperatorIntegrals:
     def __init__(
         self,
         provider: OperatorIntegralProvider,
-        mospaces: MoSpaces,
-        coefficients: Callable[[str], libadcc.Tensor],
-        coefficients_alpha: Callable[[str], libadcc.Tensor],
-        coefficients_beta: Callable[[str], libadcc.Tensor],
+        mo_coefficients: MoCoefficients,
         conv_tol: float,
     ):
         self._provider_ao: OperatorIntegralProvider = provider
-        self.mospaces: MoSpaces = mospaces
-        self._coefficients: Callable[[str], libadcc.Tensor] = coefficients
-        self._coefficients_alpha: Callable[[str], libadcc.Tensor] = coefficients_alpha
-        self._coefficients_beta: Callable[[str], libadcc.Tensor] = coefficients_beta
+        self._mo_coefficients: MoCoefficients = mo_coefficients
+        self._mospaces: MoSpaces = mo_coefficients.mospaces
         self._conv_tol: float = conv_tol
         self._import_timer: Timer = Timer()
 
@@ -353,13 +349,13 @@ class OperatorIntegrals:
         in a block diagonal fashion and transform the result to the MO basis.
         """
         op_bb = replicate_ao_block_1p(
-            mospaces=self.mospaces, tensor=ao_operator, symmetry=symmetry, block="ab"
+            mospaces=self._mospaces, tensor=ao_operator, symmetry=symmetry, block="ab"
         )
-        op_ff = OneParticleOperator(self.mospaces, symmetry=symmetry)
+        op_ff = OneParticleOperator(self._mospaces, symmetry=symmetry)
         transform_operator_ao2mo_1p(
             tensor_bb=op_bb,
             tensor_ff=op_ff,
-            coefficients=self._coefficients,
+            coefficients=self._mo_coefficients.coefficients,
             tolerance=self._conv_tol,
         )
         return op_ff
@@ -373,13 +369,13 @@ class OperatorIntegrals:
         the result to the MO basis.
         """
         op_bbbb = replicate_ao_block_2p(
-            mospaces=self.mospaces, tensor=ao_operator, symmetry=symmetry, block="ab"
+            mospaces=self._mospaces, tensor=ao_operator, symmetry=symmetry, block="ab"
         )
-        op_ffff = TwoParticleOperator(self.mospaces, symmetry=symmetry)
+        op_ffff = TwoParticleOperator(self._mospaces, symmetry=symmetry)
         transform_operator_ao2mo_2p(
             tensor_bb=op_bbbb,
             tensor_ff=op_ffff,
-            coefficients=self._coefficients,
+            coefficients=self._mo_coefficients.coefficients,
             tolerance=self._conv_tol,
         )
         return op_ffff
@@ -419,7 +415,7 @@ class OperatorIntegrals:
         """Return the overlap in the atomic orbital basis."""
         ao_operator = self.provider_ao.overlap
         ovlp_bb = replicate_ao_block_1p(
-            self.mospaces, ao_operator, symmetry=OperatorSymmetry.HERMITIAN, block="a"
+            self._mospaces, ao_operator, symmetry=OperatorSymmetry.HERMITIAN, block="a"
         )
         return ovlp_bb
 
@@ -427,12 +423,12 @@ class OperatorIntegrals:
     @timed_member_call("_import_timer")
     def ssq_1p(self) -> OneParticleOperator:
         """Returns the one-particle part of the S^2 operator"""
-        op = OneParticleOperator(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        op = OneParticleOperator(self._mospaces, symmetry=OperatorSymmetry.HERMITIAN)
         # d_ij = 3/4 \delta_ij
-        for ss in self.mospaces.subspaces_occupied:
+        for ss in self._mospaces.subspaces_occupied:
             op[ss + ss].set_mask("ii", 0.75)
         # d_ab = 3/4 \delta_ij
-        for ss in self.mospaces.subspaces_virtual:
+        for ss in self._mospaces.subspaces_virtual:
             op[ss + ss].set_mask("ii", 0.75)
         return op
 
@@ -443,7 +439,7 @@ class OperatorIntegrals:
         # NOTE: the implementation might also work for CVS. But double check
         # once CVS 2p densities are implemented before removing the
         # exception.
-        if "o2" in self.mospaces.subspaces:
+        if "o2" in self._mospaces.subspaces:
             raise NotImplementedError(
                 "The 2-particle part of the SSq operator is "
                 "only implemented for the occupied and "
@@ -459,25 +455,40 @@ class OperatorIntegrals:
         # -> apply the UHF assumptions below
         ovlp_bb: libadcc.Tensor = self.overlap_ao
 
-        S_aa = OneParticleOperator(self.mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
+        S_aa = OneParticleOperator(self._mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
         transform_operator_ao2mo_spin_projected_1p(
-            ovlp_bb, S_aa, self._coefficients_alpha, self._coefficients_beta, "aa", self._conv_tol
+            ovlp_bb,
+            S_aa,
+            self._mo_coefficients.coefficients_alpha,
+            self._mo_coefficients.coefficients_beta,
+            "aa",
+            self._conv_tol,
         )
 
-        S_ab = OneParticleOperator(self.mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
+        S_ab = OneParticleOperator(self._mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
         transform_operator_ao2mo_spin_projected_1p(
-            ovlp_bb, S_ab, self._coefficients_alpha, self._coefficients_beta, "ab", self._conv_tol
+            ovlp_bb,
+            S_ab,
+            self._mo_coefficients.coefficients_alpha,
+            self._mo_coefficients.coefficients_beta,
+            "ab",
+            self._conv_tol,
         )
 
-        S_bb = OneParticleOperator(self.mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
+        S_bb = OneParticleOperator(self._mospaces, symmetry=OperatorSymmetry.NOSYMMETRY)
         transform_operator_ao2mo_spin_projected_1p(
-            ovlp_bb, S_bb, self._coefficients_alpha, self._coefficients_beta, "bb", self._conv_tol
+            ovlp_bb,
+            S_bb,
+            self._mo_coefficients.coefficients_alpha,
+            self._mo_coefficients.coefficients_beta,
+            "bb",
+            self._conv_tol,
         )
 
         # additional intermediate (is diagonal)
         S_aa_minus_bb = S_aa - S_bb
 
-        op = TwoParticleOperator(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        op = TwoParticleOperator(self._mospaces, symmetry=OperatorSymmetry.HERMITIAN)
         for block in op.canonical_blocks:
             p, q, r, s = split_spaces(block)
             # + S^ba_pr S^ab_qs + S^ba_qs S^ab_pr
