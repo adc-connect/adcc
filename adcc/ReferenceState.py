@@ -1,7 +1,7 @@
 ## vi: tabstop=4 shiftwidth=4 softtabstop=4 expandtab
 ## ---------------------------------------------------------------------
 ##
-## Copyright (C) 2019 by the adcc authors
+## Copyright (C) 2026 by the adcc authors
 ##
 ## This file is part of adcc.
 ##
@@ -19,66 +19,74 @@
 ## along with adcc. If not, see <http://www.gnu.org/licenses/>.
 ##
 ## ---------------------------------------------------------------------
-import numpy as np
-
 import libadcc
 
-from .backends import import_scf_results
-from .block import split_spaces
-from .misc import cached_property
-from .MoSpaces import MoSpaces
-from .NParticleOperator import OperatorSymmetry, product_trace
-from .OneParticleDensity import OneParticleDensity
-from .OperatorIntegrals import OperatorIntegrals
-from .Tensor import Tensor
-from .TwoParticleDensity import TwoParticleDensity
+from .backends import HartreeFockProvider, import_scf_results
+from .MoCoefficients import MoCoefficients
+from .MoSpaces import MoSpaces, SpaceSelectionArg
+from .typing import Spin
 
 __all__ = ["ReferenceState"]
 
 
-class ReferenceState(libadcc.ReferenceState):
+class ReferenceState:
+    """
+    The SCF reference state (e.g., Hartree-Fock) on top of which the ground state and the
+    excited states are computed.
+
+    Wraps the :class:`HartreeFockProvider` of a host program together with the partitioning
+    of its molecular orbitals into the orbital subspaces used by adcc (:class:`MoSpaces`).
+    Data is imported from the provider only when it is first accessed and cached afterwards:
+
+    - orbital energies and orbital coefficients, per orbital subspace,
+    - the Fock matrix (``fock``, :class:`OneParticleOperator`) and the antisymmetrised
+      electron repulsion integrals (``eri``, :class:`TwoParticleOperator`), per canonical
+      block. Single blocks are also available as attributes, e.g., ``hf.foo`` or ``hf.oovv``,
+    - further operator integrals in the molecular orbital basis, e.g., the electric dipole,
+      through ``operators`` (:class:`OperatorIntegrals`).
+
+    Scalar properties of the reference, e.g., ``energy_scf`` or ``spin_multiplicity``, are
+    forwarded to the provider.
+    """
+
     def __init__(
         self,
-        hfdata,
-        core_orbitals=None,
-        frozen_core=None,
-        frozen_virtual=None,
-        symmetry_check_on_import=False,
-        import_all_below_n_orbs=10,
-    ):
-        """Construct a ReferenceState holding information about the employed
-        SCF reference.
-
-        The constructed object is lazy and will at construction only setup
-        orbital energies and coefficients. Fock matrix blocks and
-        electron-repulsion integral blocks are imported as needed.
+        hfdata: object,
+        core_orbitals: SpaceSelectionArg = None,
+        frozen_core: SpaceSelectionArg = None,
+        frozen_virtual: SpaceSelectionArg = None,
+        symmetry_check_on_import: bool = False,
+        import_all_below_n_orbs: int | None = 10,
+    ) -> None:
+        """
+        Construct a ReferenceState holding information about the employed SCF reference.
+        The constructed object is lazy: all data is imported on first access, unless
+        the system has fewer than ``import_all_below_n_orbs`` spin orbitals (see below).
 
         Orbital subspace selection: In order to specify `frozen_core`,
         `core_orbitals` and `frozen_virtual`, adcc allows a range of
         specifications including
 
-           a. A number: Just put this number of alpha orbitals and this
-              number of beta orbitals into the respective space. For frozen
-              core and core orbitals these are counted from below, for
-              frozen virtual orbitals, these are counted from above. If both
-              frozen core and core orbitals are specified like this, the
-              lowest-energy, occupied orbitals will be put into frozen core.
-           b. A range: The orbital indices given by this range will be put
-              into the orbital subspace.
-           c. An explicit list of orbital indices to be placed into the
-              subspace.
-           d. A pair of (b) or (c): If the orbital selection for alpha and
-              beta orbitals should differ, a pair of ranges, or a pair of
-              index lists can be specified.
+           a. A number n: Put n alpha and n beta orbitals into the space.
+              For frozen core and core orbitals these are counted from the start
+              of the orbital order of the host program (frozen core first,
+              core orbitals directly after them), for frozen virtual orbitals
+              from the end. This matches "lowest / highest energy" only if the host
+              program orders its orbitals by energy.
+           b. A range or a list of orbital indices: these orbitals are put into the
+              space for both spins. Indices count within one spin, i.e.,
+              "[0]" refers to the first alpha and beta orbital.
+           c. A tuple of (b), (alpha, beta), if the selection differs between the spins.
+
+        Counts (a) and indices (b, c) cannot be mixed: if one argument selects by index,
+        all given arguments must. A tuple of numbers is read as two indices (b), not as
+        a pair of counts.
 
         Parameters
         ----------
-        hfdata
-            Object with Hartree-Fock data (e.g. a molsturm scf state, a pyscf
-            SCF object or any class implementing the
-            :py:class:`adcc.HartreeFockProvider` interface or in fact any python
-            object representing a pointer to a C++ object derived off
-            the :cpp:class:`adcc::HartreeFockSolution_i`.
+        hfdata : object
+            Object with Hartree-Fock data (e.g. a pyscf SCF object or any class
+            implementing the :py:class:`adcc.HartreeFockProvider` interface.
 
         core_orbitals : int or collection of int or pair of collections of int, optional
             The orbitals to be put into the core-occupied space. For ways to
@@ -86,26 +94,20 @@ class ReferenceState(libadcc.ReferenceState):
 
         frozen_core : int or collection of int or pair of collections of int, optional
             The orbitals to be put into the frozen core space. For ways to
-            define the core orbitals see the description above.
+            define the frozen core orbitals see the description above.
 
         frozen_virtual : int or collection of int or pair of collections of int, optional
             The orbitals to be put into the frozen virtual space. For ways to
-            define the core orbitals see the description above.
+            define the frozen virtual orbitals see the description above.
 
         symmetry_check_on_import : bool, optional
-            Should symmetry of the imported objects be checked explicitly during
-            the import process. This massively slows down the import and has a
-            dramatic impact on memory usage. Thus one should enable this only
-            for debugging (e.g. for testing import routines from the host
-            programs). Do not enable this unless you know what you are doing.
+            Check the symmetry of teh imported data. Slows down the import and only meant
+            debugging the import from a host program.
 
-        import_all_below_n_orbs : int, optional
-            For small problem sizes lazy make less sense, since the memory
-            requirement for storing the ERI tensor is neglibile and thus the
-            flexiblity gained by having the full tensor in memory is
-            advantageous. Below the number of orbitals specified by this
-            parameter, the class will thus automatically import all ERI tensor
-            and Fock matrix blocks.
+        import_all_below_n_orbs : int or None, optional
+            If the reference has fewer spin orbitals than this, all Fock matrix and ERI
+            blocks are imported on construction: for small systems the memory savings
+            from the lazy import are not needed.
 
         Examples
         --------
@@ -137,159 +139,78 @@ class ReferenceState(libadcc.ReferenceState):
         >>> ReferenceState(hfdata, core_orbitals=[1, 2])
 
         If different orbitals should be placed in the alpha and
-        beta orbitals, this can be achievd like so
+        beta orbitals, this can be achieved like so
 
         >>> ReferenceState(hfdata, core_orbitals=([1, 2], [0, 1]))
 
         which would place the 2nd and 3rd alpha and the 1st and second
         beta orbital into the core space.
         """
-        if not isinstance(hfdata, libadcc.HartreeFockSolution_i):
-            hfdata = import_scf_results(hfdata)
-
+        self._provider: HartreeFockProvider = import_scf_results(hfdata)
         self._mospaces = MoSpaces(
-            hfdata,
+            hfdata=self._provider,
             frozen_core=frozen_core,
             frozen_virtual=frozen_virtual,
             core_orbitals=core_orbitals,
         )
-        super().__init__(hfdata, self._mospaces, symmetry_check_on_import)
-
-        if import_all_below_n_orbs is not None and hfdata.n_orbs < import_all_below_n_orbs:
-            super().import_all()
-
-        self.operators = OperatorIntegrals(
-            hfdata.operator_integral_provider,
-            self._mospaces,
-            self.orbital_coefficients,
-            self.orbital_coefficients_alpha,
-            self.orbital_coefficients_beta,
-            self.conv_tol,
+        self._mo_coefficients = MoCoefficients(
+            provider=self._provider,
+            mospaces=self._mospaces,
+            symmetry_check_on_import=symmetry_check_on_import,
         )
 
-        self.environment = None  # no environment attached by default
-        for name in ["excitation_energy_corrections", "environment"]:
-            if hasattr(hfdata, name):
-                setattr(self, name, getattr(hfdata, name))
-
-    def __getattr__(self, attr):
-        from . import block as b
-
-        if attr.startswith("f"):
-            return self.fock(b.__getattr__(attr[1:]))
-        else:
-            return self.eri(b.__getattr__(attr))
-
     @property
-    def mospaces(self):
+    def mospaces(self) -> MoSpaces:
+        """The partitioning of the molecular orbitals into the orbital subspaces."""
         return self._mospaces
 
     @property
-    def timer(self):
-        ret = super().timer
-        ret.attach(self.operators.timer)
-        return ret
+    def n_alpha(self) -> int:
+        """The number of alpha electrons."""
+        return sum(self._mospaces.n_orbs_alpha(ss) for ss in self._mospaces.subspaces_occupied)
 
     @property
-    def is_aufbau_occupation(self):
-        """
-        Returns whether the molecular orbital occupation in this reference
-        is according to the Aufbau principle (lowest-energy orbitals are occupied)
-        """
-        eHOMO = max(
-            max(self.orbital_energies(space).to_ndarray())
-            for space in self.mospaces.subspaces_occupied
-        )
-        eLUMO = min(
-            min(self.orbital_energies(space).to_ndarray())
-            for space in self.mospaces.subspaces_virtual
-        )
-        return eHOMO < eLUMO
+    def n_beta(self) -> int:
+        """The number of beta electrons."""
+        return sum(self._mospaces.n_orbs_beta(ss) for ss in self._mospaces.subspaces_occupied)
 
-    def to_qcvars(self, properties=False, recurse=False):
+    def orbital_coefficients(self, space: str, spin: Spin | None = None) -> libadcc.Tensor:
         """
-        Return a dictionary with property keys compatible to a Psi4 wavefunction
-        or a QCEngine Atomicresults object.
-        """
-        qcvars = {
-            "HF TOTAL ENERGY": self.energy_scf,
-        }
-        if properties:
-            qcvars["HF DIPOLE"] = self.dipole_moment
-        return qcvars
+        Orbital coefficients of the orbital subspace ``space`` with the basis functions
+        as second axis. The coefficients are imported from the host program on first access.
 
-    @property
-    def density(self):
-        """
-        Return the Hartree-Fock density in the MO basis
-        """
-        density = OneParticleDensity(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
-        for block in density.canonical_blocks:
-            sym = libadcc.make_symmetry_operator(
-                self.mospaces, block, density.symmetry.to_str(), "1"
-            )
-            density[block] = Tensor(sym)
-        for ss in self.mospaces.subspaces_occupied:
-            density[ss + ss].set_mask("ii", 1)
-        density.reference_state = self
-        return density
+        Parameters
+        ----------
+        space : str
+            Orbital subspace followed by ``"b"``, e.g. ``"o1b"`` or ``"v1b"``.
+        spin : "a" or "b", optional
+            Without ``spin``, the coefficients of both spins are returned as a block
+            diagonal tensor of shape (n_orbs(subspace), 2 * n_bas)::
 
-    @property
-    def density_2p(self):
-        """
-        Return the two-particle Hartree-Fock density in the MO basis
-        """
-        # NOTE: running over canonical blocks here, to avoid incorporating
-        # implicitly knowledge about the definition of a canonical block in
-        # the implementation
-        density = TwoParticleDensity(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
-        # gamma_ijkl = delta_ik delta_jl - delta_il delta_jk
-        for block in density.canonical_blocks:
-            splitted = split_spaces(block)
-            # skip any blocks containing virtual subspaces
-            if any(sp in self.mospaces.subspaces_virtual for sp in splitted):
-                continue
-            i, j, k, l = splitted  # noqa: E741
-            if i == k and j == l:
-                density[block].set_mask("ijij", 1)
-            if i == l and j == k:
-                density[block].set_mask("ijji", -1)
-            # only set elements to zero if one of the checks were true and
-            # __getitem__ initialized a tensor. There should be no need
-            # to initialize all canonical blocks here.
-            if i == j and k == l and block in density.blocks_nonzero:
-                density[block].set_mask("iijj", 0)
-        density.reference_state = self
-        return density
+                [[C_a,  0 ],
+                 [ 0,  C_b]]
 
-    @cached_property
-    def dipole_moment(self):
-        """
-        Return the HF dipole moment of the reference state (that is the sum of
-        the electronic and the nuclear contribution.)
-        """
-        dipole_integrals = self.operators.electric_dipole
-        return self.nuclear_dipole + np.array(
-            [product_trace(comp, self.density) for comp in dipole_integrals]
-        )
+            With ``spin``, only the coefficients of that spin are returned, as a tensor
+            of shape (n_orbs(subspace), n_bas) whose rows of the other spin are zero::
 
-    def nuclear_quadrupole(self, gauge_origin="origin"):
-        if isinstance(gauge_origin, str):
-            gauge_origin = self.gauge_origin_to_xyz(gauge_origin)
-        return super().nuclear_quadrupole(gauge_origin)
+                spin="a": [[C_a],    spin="b": [[ 0 ],
+                           [ 0 ]]               [C_b]]
 
-    @cached_property
-    def ssq(self):
+            ``C_a`` and ``C_b`` are the coefficients of the alpha and beta orbitals of
+            ``space``.
         """
-        Return <S^2> of the HF reference state.
+        return self._mo_coefficients.coefficients(space=space, spin=spin)
+
+    def orbital_coefficients_alpha(self, space: str) -> libadcc.Tensor:
         """
-        if self.restricted:
-            raise NotImplementedError("<S^2> is not implemented for restricted HF references.")
-        ssq_1p_op = self.operators.ssq_1p
-        ssq_2p_op = self.operators.ssq_2p
-        ssq_1p = product_trace(ssq_1p_op, self.density)
-        ssq_2p = product_trace(ssq_2p_op, self.density_2p)
-        return ssq_1p + ssq_2p
+        Alpha orbital coefficients of an orbital subspace, of shape
+        (n_orbs(subspace), n_bas). Same as ``orbital_coefficients(space, spin="a")``.
+        """
+        return self._mo_coefficients.coefficients_alpha(space=space)
 
-
-# TODO some nice describe method
+    def orbital_coefficients_beta(self, space: str) -> libadcc.Tensor:
+        """
+        Beta orbital coefficients of an orbital subspace, of shape
+        (n_orbs(subspace), n_bas). Same as ``orbital_coefficients(space, spin="b")``.
+        """
+        return self._mo_coefficients.coefficients_beta(space=space)
