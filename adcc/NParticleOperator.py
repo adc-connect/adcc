@@ -357,6 +357,7 @@ class NParticleOperator:
         return block_info.construct_tensor_from_canonical(canonical_block.tensor)
 
     def __getattr__(self, attr: str) -> libadcc.Tensor:
+        # This silently swallows all typos in static code analysis...
         block = b.__getattr__(attr)  # AttributeError for invalid block shorthands
         if block not in self._block_info:
             raise AttributeError(

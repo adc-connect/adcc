@@ -23,6 +23,7 @@ from functools import partial
 
 import libadcc
 
+from . import block as b
 from .backends import HartreeFockProvider, import_scf_results
 from .MoCoefficients import MoCoefficients
 from .MoSpaces import MoSpaces, SpaceSelectionArg
@@ -92,7 +93,7 @@ class ReferenceState:
         ----------
         hfdata : object
             Object with Hartree-Fock data (e.g. a pyscf SCF object or any class
-            implementing the :py:class:`adcc.HartreeFockProvider` interface.
+            implementing the :py:class:`adcc.HartreeFockProvider` interface).
 
         core_orbitals : int or collection of int or pair of collections of int, optional
             The orbitals to be put into the core-occupied space. For ways to
@@ -107,7 +108,7 @@ class ReferenceState:
             define the frozen virtual orbitals see the description above.
 
         symmetry_check_on_import : bool, optional
-            Check the symmetry of the imported data. Slows down the import and only meant
+            Check the symmetry of the imported data. Slows down the import and meant
             debugging the import from a host program.
 
         import_all_below_n_orbs : int or None, optional
@@ -241,6 +242,31 @@ class ReferenceState:
         Non-canonical blocks are not stored, but built from their canonical block.
         """
         return self._eri
+
+    def __getattr__(self, attr: str) -> libadcc.Tensor:
+        # Shorthands for blocks of the Fock matrix (hf.fov) and the ERI (hf.oovv).
+        # This silently swallows all typos in static code analysis...
+        # But leave it for now since modifying this leads to a lot of code changes.
+        is_fock = attr.startswith("f")
+        try:
+            block = b.__getattr__(attr[1:]) if is_fock else b.__getattr__(attr)
+        except AttributeError:
+            raise AttributeError(
+                f"{self.__class__.__name__!r} object has no attribute {attr!r}.",
+                name=attr,
+                obj=self,
+            ) from None
+        # dont catch the op[block] KeyError, since it may trigger a pending loader, which
+        # might raise a KeyError for different reasons
+        op, name = (self._fock, "fock") if is_fock else (self._eri, "eri")
+        if block not in op.blocks:
+            raise AttributeError(
+                f"{self.__class__.__name__} object has no attribute {attr}: {block} is no "
+                f"block of {name}. Available blocks are {op.blocks}",
+                name=attr,
+                obj=self,
+            )
+        return op[block]
 
     def orbital_coefficients(self, space: str, spin: Spin | None = None) -> libadcc.Tensor:
         """
