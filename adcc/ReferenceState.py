@@ -309,6 +309,13 @@ class ReferenceState:
         """
         return self._molecular_orbitals.coefficients_beta(space=space)
 
+    def orbital_energies(self, space: str) -> libadcc.Tensor:
+        """
+        Orbital energies of the alpha and beta orbitals of the orbital subspace ``space``,
+        e.g., `"o1"`. The orbital energies are imported from the host program on first access.
+        """
+        return self._molecular_orbitals.energies(space=space)
+
     def import_all(self) -> None:
         """
         Import all Fock matrix and ERI blocks, the MO coefficients and the orbital energies

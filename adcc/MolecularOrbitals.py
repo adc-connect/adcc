@@ -59,6 +59,7 @@ class MolecularOrbitals:
         # since we import all blocks at once, this could and should become
         # a frozen_dict in the future (but that is 3.15 or a dependency...)
         self._coefficients: dict[tuple[str, Spin | None], libadcc.Tensor] | None = None
+        self._energies: dict[str, libadcc.Tensor] | None = None
 
     @property
     def mospaces(self) -> MoSpaces:
@@ -121,12 +122,29 @@ class MolecularOrbitals:
         """
         return self.coefficients(space=space, spin="b")
 
+    def energies(self, space: str) -> libadcc.Tensor:
+        """
+        Orbital energies of the alpha and beta orbitals of the orbital subspace ``space``,
+        e.g., `"o1"`. The orbital energies are imported from the host program on
+        first access.
+        """
+        if space not in self._mospaces.subspaces:
+            raise ValueError(
+                f"Invalid space {space}. Expected one of the orbital subspaces "
+                f"{self._mospaces.subspaces}."
+            )
+        if self._energies is None:
+            self._energies = self._import_energies()
+        return self._energies[space]
+
     def import_all(self) -> None:
         """
         Import the coefficients of all subspaces now.
         """
         if self._coefficients is None:
             self._coefficients = self._import_coefficients()
+        if self._energies is None:
+            self._energies = self._import_energies()
 
     def _import_coefficients(self) -> dict[tuple[str, Spin | None], libadcc.Tensor]:
         """
@@ -168,7 +186,7 @@ class MolecularOrbitals:
                 )
                 for spin, blocks, array in variants:
                     sym = libadcc.make_symmetry_orbital_coefficients(
-                        self._mospaces, subspace + "b", n_bas, blocks
+                        self._mospaces, space=subspace + "b", n_bas=n_bas, blocks=blocks
                     )
                     tensor = libadcc.Tensor(sym)
                     tensor.set_from_ndarray(
@@ -177,3 +195,22 @@ class MolecularOrbitals:
                     tensor.set_immutable()
                     coefficients[(subspace + "b", spin)] = tensor
         return coefficients
+
+    def _import_energies(self) -> dict[str, libadcc.Tensor]:
+        """Import the orbital energies for all subspaces."""
+        with self._timer.record("orbital_energies"):
+            orben_f = np.empty(self._provider.n_orbs)
+            self._provider.fill_orben_f(orben_f)
+
+            energies: dict[str, libadcc.Tensor] = {}
+            for subspace in self._mospaces.subspaces:
+                sym = libadcc.make_symmetry_orbital_energies(self._mospaces, space=subspace)
+                tensor = libadcc.Tensor(sym)
+                tensor.set_from_ndarray(
+                    orben_f[self._mospaces.map_index_hf_provider[subspace]],
+                    symmetry_tolerance=self._provider.conv_tol,
+                    symmetry_check=self._symmetry_check_on_import,
+                )
+                tensor.set_immutable()
+                energies[subspace] = tensor
+        return energies
