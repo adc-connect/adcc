@@ -427,7 +427,9 @@ class OperatorIntegrals:
     def fock(self) -> OneParticleOperator:
         """Return the Fock operator."""
         # Inline the import for now. TODO: refactor later
-        alpha, beta = self.provider_ao.fock
+        fock = self.provider_ao.fock
+        # restricted backends (pyscf RHF) return a single AO matrix
+        alpha, beta = (fock, fock) if np.ndim(fock) == 2 else fock
         sym = libadcc.make_symmetry_operator_basis(
             self.mospaces, alpha.shape[0], OperatorSymmetry.HERMITIAN.to_str(), 1, "ab"
         )
