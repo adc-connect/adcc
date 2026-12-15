@@ -25,7 +25,7 @@ import libadcc
 
 from . import block as b
 from .backends import HartreeFockProvider, import_scf_results
-from .MolecularOrbitals import MolecularOrbitals
+from .MoBasis import MoBasis
 from .MoSpaces import MoSpaces, SpaceSelectionArg
 from .NParticleOperator import OperatorSymmetry
 from .OneParticleOperator import OneParticleOperator
@@ -163,7 +163,7 @@ class ReferenceState:
             frozen_virtual=frozen_virtual,
             core_orbitals=core_orbitals,
         )
-        self._molecular_orbitals = MolecularOrbitals(
+        self._mobasis = MoBasis(
             provider=self._provider,
             mospaces=self._mospaces,
             symmetry_check_on_import=symmetry_check_on_import,
@@ -211,7 +211,7 @@ class ReferenceState:
         Collected timings from the :py:class:`ReferenceState`.
         """
         ret = self._timer.copy()
-        ret.attach(self._molecular_orbitals.timer, subtree="import")
+        ret.attach(self._mobasis.timer, subtree="import")
         return ret
 
     @property
@@ -293,35 +293,35 @@ class ReferenceState:
             ``C_a`` and ``C_b`` are the coefficients of the alpha and beta orbitals of
             ``space``.
         """
-        return self._molecular_orbitals.coefficients(space=space, spin=spin)
+        return self._mobasis.coefficients(space=space, spin=spin)
 
     def orbital_coefficients_alpha(self, space: str) -> libadcc.Tensor:
         """
         Alpha orbital coefficients of an orbital subspace, of shape
         (n_orbs(subspace), n_bas). Same as ``orbital_coefficients(space, spin="a")``.
         """
-        return self._molecular_orbitals.coefficients_alpha(space=space)
+        return self._mobasis.coefficients_alpha(space=space)
 
     def orbital_coefficients_beta(self, space: str) -> libadcc.Tensor:
         """
         Beta orbital coefficients of an orbital subspace, of shape
         (n_orbs(subspace), n_bas). Same as ``orbital_coefficients(space, spin="b")``.
         """
-        return self._molecular_orbitals.coefficients_beta(space=space)
+        return self._mobasis.coefficients_beta(space=space)
 
     def orbital_energies(self, space: str) -> libadcc.Tensor:
         """
         Orbital energies of the alpha and beta orbitals of the orbital subspace ``space``,
         e.g., `"o1"`. The orbital energies are imported from the host program on first access.
         """
-        return self._molecular_orbitals.energies(space=space)
+        return self._mobasis.energies(space=space)
 
     def import_all(self) -> None:
         """
         Import all Fock matrix and ERI blocks, the MO coefficients and the orbital energies
         from the host program now.
         """
-        self._molecular_orbitals.import_all()
+        self._mobasis.import_all()
         self._fock.evaluate()
         self._eri.evaluate()
 

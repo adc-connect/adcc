@@ -30,7 +30,7 @@ from .backends import OperatorIntegralProvider
 from .block import split_spaces
 from .functions import einsum
 from .misc import cached_member_function, cached_property
-from .MolecularOrbitals import MolecularOrbitals
+from .MoBasis import MoBasis
 from .MoSpaces import MoSpaces
 from .NParticleOperator import OperatorSymmetry
 from .OneParticleDensity import OneParticleDensity
@@ -307,12 +307,12 @@ class OperatorIntegrals:
     def __init__(
         self,
         provider: OperatorIntegralProvider,
-        mo_coefficients: MolecularOrbitals,
+        mo_basis: MoBasis,
         conv_tol: float,
     ):
         self._provider_ao: OperatorIntegralProvider = provider
-        self._mo_coefficients: MolecularOrbitals = mo_coefficients
-        self._mospaces: MoSpaces = mo_coefficients.mospaces
+        self._mobasis: MoBasis = mo_basis
+        self._mospaces: MoSpaces = mo_basis.mospaces
         self._conv_tol: float = conv_tol
         self._import_timer: Timer = Timer()
 
@@ -355,7 +355,7 @@ class OperatorIntegrals:
         transform_operator_ao2mo_1p(
             tensor_bb=op_bb,
             tensor_ff=op_ff,
-            coefficients=self._mo_coefficients.coefficients,
+            coefficients=self._mobasis.coefficients,
             tolerance=self._conv_tol,
         )
         return op_ff
@@ -375,7 +375,7 @@ class OperatorIntegrals:
         transform_operator_ao2mo_2p(
             tensor_bb=op_bbbb,
             tensor_ff=op_ffff,
-            coefficients=self._mo_coefficients.coefficients,
+            coefficients=self._mobasis.coefficients,
             tolerance=self._conv_tol,
         )
         return op_ffff
@@ -459,8 +459,8 @@ class OperatorIntegrals:
         transform_operator_ao2mo_spin_projected_1p(
             ovlp_bb,
             S_aa,
-            self._mo_coefficients.coefficients_alpha,
-            self._mo_coefficients.coefficients_beta,
+            self._mobasis.coefficients_alpha,
+            self._mobasis.coefficients_beta,
             "aa",
             self._conv_tol,
         )
@@ -469,8 +469,8 @@ class OperatorIntegrals:
         transform_operator_ao2mo_spin_projected_1p(
             ovlp_bb,
             S_ab,
-            self._mo_coefficients.coefficients_alpha,
-            self._mo_coefficients.coefficients_beta,
+            self._mobasis.coefficients_alpha,
+            self._mobasis.coefficients_beta,
             "ab",
             self._conv_tol,
         )
@@ -479,8 +479,8 @@ class OperatorIntegrals:
         transform_operator_ao2mo_spin_projected_1p(
             ovlp_bb,
             S_bb,
-            self._mo_coefficients.coefficients_alpha,
-            self._mo_coefficients.coefficients_beta,
+            self._mobasis.coefficients_alpha,
+            self._mobasis.coefficients_beta,
             "bb",
             self._conv_tol,
         )

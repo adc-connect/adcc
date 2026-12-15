@@ -29,7 +29,7 @@ from .timings import Timer
 from .typing import Spin
 
 
-class MolecularOrbitals:
+class MoBasis:
     """
     Molecular orbital coefficients per orbital subspace. They are read from the
     Hartree-Fock provider on first access, all subspaces and spin variants at once.

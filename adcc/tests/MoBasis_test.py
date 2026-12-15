@@ -27,7 +27,7 @@ import pytest
 from numpy.testing import assert_array_equal
 
 from adcc.backends.DataHfProvider import DataHfProvider
-from adcc.MolecularOrbitals import MolecularOrbitals
+from adcc.MoBasis import MoBasis
 from adcc.MoSpaces import MoSpaces
 from adcc.typing import Array1D, Array2D
 
@@ -61,7 +61,7 @@ hfdata_cases: list[tuple[str, str]] = [
 
 def make_case(
     system: str, case: str, symmetry_check_on_import: bool = False
-) -> tuple[dict, MolecularOrbitals]:
+) -> tuple[dict, MoBasis]:
     test_case = testcases.get_by_filename(system).pop()
     data = testdata_cache._load_hfdata(system)
     hf = DataHfProvider(data)
@@ -71,15 +71,15 @@ def make_case(
         frozen_core=test_case.frozen_core if "fc" in case else None,
         frozen_virtual=test_case.frozen_virtual if "fv" in case else None,
     )
-    mo = MolecularOrbitals(hf, mospaces, symmetry_check_on_import=symmetry_check_on_import)
+    mo = MoBasis(hf, mospaces, symmetry_check_on_import=symmetry_check_on_import)
     return data, mo
 
 
-def make_molecular_orbitals() -> tuple[CountingHfProvider, MolecularOrbitals]:
+def make_molecular_orbitals() -> tuple[CountingHfProvider, MoBasis]:
     hf = CountingHfProvider(testdata_cache._load_hfdata("h2o_sto3g"))
     mospaces = MoSpaces(hf)  # reads the orbital energies once
     hf.n_fill_orben = 0
-    return hf, MolecularOrbitals(hf, mospaces)
+    return hf, MoBasis(hf, mospaces)
 
 
 class TestCoefficients:
