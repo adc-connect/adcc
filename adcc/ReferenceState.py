@@ -19,11 +19,17 @@
 ## along with adcc. If not, see <http://www.gnu.org/licenses/>.
 ##
 ## ---------------------------------------------------------------------
+from functools import partial
+
 import libadcc
 
 from .backends import HartreeFockProvider, import_scf_results
 from .MoCoefficients import MoCoefficients
 from .MoSpaces import MoSpaces, SpaceSelectionArg
+from .NParticleOperator import OperatorSymmetry
+from .OneParticleOperator import OneParticleOperator
+from .timings import Timer
+from .TwoParticleOperator import TwoParticleOperator
 from .typing import Spin
 
 __all__ = ["ReferenceState"]
@@ -101,12 +107,13 @@ class ReferenceState:
             define the frozen virtual orbitals see the description above.
 
         symmetry_check_on_import : bool, optional
-            Check the symmetry of teh imported data. Slows down the import and only meant
+            Check the symmetry of the imported data. Slows down the import and only meant
             debugging the import from a host program.
 
         import_all_below_n_orbs : int or None, optional
             If the reference has fewer spin orbitals than this, all Fock matrix and ERI
-            blocks are imported on construction: for small systems the memory savings
+            blocks, as well as the orbital energies and MO coefficients
+            are imported on construction: for small systems the memory savings
             from the lazy import are not needed.
 
         Examples
@@ -146,6 +153,8 @@ class ReferenceState:
         which would place the 2nd and 3rd alpha and the 1st and second
         beta orbital into the core space.
         """
+        self._timer = Timer()
+
         self._provider: HartreeFockProvider = import_scf_results(hfdata)
         self._mospaces = MoSpaces(
             hfdata=self._provider,
@@ -159,10 +168,50 @@ class ReferenceState:
             symmetry_check_on_import=symmetry_check_on_import,
         )
 
+        # setup fock and ERI to lazily load canonical blocks from the provider
+        self._fock = OneParticleOperator(spaces=self._mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        for block in self._fock.canonical_blocks:
+            self._fock.set_loader(
+                block=block,
+                loader=partial(
+                    _import_fock_block,
+                    provider=self._provider,
+                    mospaces=self._mospaces,
+                    timer=self._timer,
+                    symmetry_check_on_import=symmetry_check_on_import,
+                    block=block,
+                ),
+            )
+        self._eri = TwoParticleOperator(spaces=self._mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        for block in self._eri.canonical_blocks:
+            self._eri.set_loader(
+                block=block,
+                loader=partial(
+                    _import_eri_block,
+                    provider=self._provider,
+                    mospaces=self._mospaces,
+                    timer=self._timer,
+                    symmetry_check_on_import=symmetry_check_on_import,
+                    block=block,
+                ),
+            )
+
+        if import_all_below_n_orbs is not None and self._provider.n_orbs < import_all_below_n_orbs:
+            self.import_all()
+
     @property
     def mospaces(self) -> MoSpaces:
         """The partitioning of the molecular orbitals into the orbital subspaces."""
         return self._mospaces
+
+    @property
+    def timer(self) -> Timer:
+        """
+        Collected timings from the :py:class:`ReferenceState`.
+        """
+        ret = self._timer.copy()
+        ret.attach(self._mo_coefficients.timer, subtree="import")
+        return ret
 
     @property
     def n_alpha(self) -> int:
@@ -173,6 +222,25 @@ class ReferenceState:
     def n_beta(self) -> int:
         """The number of beta electrons."""
         return sum(self._mospaces.n_orbs_beta(ss) for ss in self._mospaces.subspaces_occupied)
+
+    @property
+    def fock(self) -> OneParticleOperator:
+        """
+        The Fock matrix in the MO basis, e.g., ``hf.fock["o1v1"]`` or ``hf.fov``.
+        Each canonical block is imported from the host program on first access.
+        Non-canonical blocks are not stored, but built from their canonical block.
+        """
+        return self._fock
+
+    @property
+    def eri(self) -> TwoParticleOperator:
+        """
+        The antisymmetrised electron repulsion integrals in the MO basis in physicists' notation,
+        <pq||rs> = <pq|rs> - <pq|sr>, e.g., ``hf.eri["o1o1v1v1"]`` (<ij||ab>) or ``hf.oovv``.
+        Each canonical block is imported from the host program on first access.
+        Non-canonical blocks are not stored, but built from their canonical block.
+        """
+        return self._eri
 
     def orbital_coefficients(self, space: str, spin: Spin | None = None) -> libadcc.Tensor:
         """
@@ -214,3 +282,53 @@ class ReferenceState:
         (n_orbs(subspace), n_bas). Same as ``orbital_coefficients(space, spin="b")``.
         """
         return self._mo_coefficients.coefficients_beta(space=space)
+
+    def import_all(self) -> None:
+        """
+        Import all Fock matrix and ERI blocks, the MO coefficients and the orbital energies
+        from the host program now.
+        """
+        self._mo_coefficients.import_all()
+        self._fock.evaluate()
+        self._eri.evaluate()
+
+
+# Use functions to avoid a dependence of the loader on the reference state!
+def _import_fock_block(
+    provider: HartreeFockProvider,
+    mospaces: MoSpaces,
+    timer: Timer,
+    symmetry_check_on_import: bool,
+    block: str,
+) -> libadcc.Tensor:
+    with timer.record(f"import/fock/{block}"):
+        return libadcc.import_fock(
+            filler=provider.fill_fock_ff,
+            mospaces=mospaces,
+            space=block,
+            symmetry_tolerance=provider.conv_tol,
+            symmetry_check_on_import=symmetry_check_on_import,
+        )
+
+
+def _import_eri_block(
+    provider: HartreeFockProvider,
+    mospaces: MoSpaces,
+    timer: Timer,
+    symmetry_check_on_import: bool,
+    block: str,
+) -> libadcc.Tensor:
+    has_phys_asym = provider.has_eri_phys_asym_ffff
+    filler = provider.fill_eri_phys_asym_ffff if has_phys_asym else provider.fill_eri_ffff
+
+    with timer.record(f"import/eri/{block}"):
+        eri = libadcc.import_eri(
+            filler=filler,
+            phys_antisym_filler=has_phys_asym,
+            mospaces=mospaces,
+            space=block,
+            symmetry_tolerance=provider.conv_tol,
+            symmetry_check_on_import=symmetry_check_on_import,
+        )
+    provider.flush_cache()
+    return eri

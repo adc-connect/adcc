@@ -576,5 +576,6 @@ class DataHfProvider(HartreeFockProvider):
     def n_bas(self) -> int:
         return self._orbcoeff_fb().shape[1]
 
+    @property
     def has_eri_phys_asym_ffff(self) -> bool:
         return _load_from_data(self._data, key="eri_phys_asym_ffff", default=None) is not None

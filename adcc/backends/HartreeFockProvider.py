@@ -121,7 +121,7 @@ class HartreeFockProvider(ABC):
         ranges `slices`, which gives the range of indices to place into the buffer
         along each of the axis. The index counting is done in spin orbitals,
         so the full range in each axis is `range(0, n_orbs)`.
-        Not called if :meth:`has_eri_phys_asym_ffff` returns `True`.
+        Not called if :attr:`has_eri_phys_asym_ffff` is `True`.
         """
 
     def fill_eri_phys_asym_ffff(self, slices: Slices4D, out: Array4D) -> None:
@@ -134,13 +134,13 @@ class HartreeFockProvider(ABC):
         which gives the range of indices to place into the buffer along each of the axis.
         The index counting is done in spin orbitals, so the full range in each axis
         is `range(0, n_orbs)`.
-        Optional: only called if :meth:`has_eri_phys_asym_ffff` returns `True`.
+        Optional: only called if :attr:`has_eri_phys_asym_ffff` is `True`.
         """
         raise NotImplementedError(
-            "fill_eri_phys_asym_ffff needs to be implemented if "
-            "has_eri_phys_asym_ffff returns True."
+            "fill_eri_phys_asym_ffff needs to be implemented if has_eri_phys_asym_ffff is True."
         )
 
+    @property
     def has_eri_phys_asym_ffff(self) -> bool:
         """
         Whether :meth:`fill_eri_phys_asym_ffff` is implemented and should be used
@@ -181,7 +181,7 @@ class HartreeFockProvider(ABC):
 
     def flush_cache(self) -> None:
         """
-        Called by adcc whenever cached provider data can be released, e.g. after
-        importing a block of ERI data, so the provider can free any temporary data
-        it no longer needs to answer further `fill_*` calls.
+        Called by adcc after importing each ERI block, so the provider can free temporary data
+        it no longer needs to answer further `fill_*` calls (e.g. intermediates of the
+        AO -> MO transformation of the ERI). The default implementation does nothing.
         """

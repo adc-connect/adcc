@@ -142,6 +142,7 @@ class HfCounterData(HartreeFockProvider):
     def fill_eri_ffff(self, slices, out):
         raise NotImplementedError("eri_ffff")
 
+    @property
     def has_eri_phys_asym_ffff(self):
         return True
 

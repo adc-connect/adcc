@@ -57,6 +57,14 @@ class TestMoCoefficients:
                 mo.coefficients(ss + "b", spin)
         assert hf.n_fill == 1
 
+    def test_import_all(self):
+        hf, mo = make_mo_coefficients()
+        mo.import_all()
+        assert hf.n_fill == 1
+        mo.import_all()
+        mo.coefficients("o1b")
+        assert hf.n_fill == 1
+
     @pytest.mark.parametrize("space", ["o1", "x1b", "o1o1"])
     def test_invalid_space(self, space):
         _, mo = make_mo_coefficients()

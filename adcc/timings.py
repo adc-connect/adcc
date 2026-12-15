@@ -19,6 +19,7 @@
 ## along with adcc. If not, see <http://www.gnu.org/licenses/>.
 ##
 ## ---------------------------------------------------------------------
+import copy
 import sys
 import time
 from contextlib import contextmanager
@@ -214,6 +215,17 @@ class Timer:
             pp.text("Timer()")
         else:
             pp.text(self.describe())
+
+    def copy(self) -> "Timer":
+        """
+        Return an independent copy of the timer with all recorded timings, including its
+        construction time.
+        """
+        ret = Timer()
+        ret.time_construction = self.time_construction
+        ret.raw_data = copy.deepcopy(self.raw_data)
+        ret.start_times = copy.deepcopy(self.start_times)
+        return ret
 
 
 Timer.start = Timer.restart

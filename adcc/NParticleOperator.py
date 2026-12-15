@@ -336,7 +336,7 @@ class NParticleOperator:
             raise KeyError(f"Invalid block {block} requested. Available blocks are {self.blocks}.")
 
         canonical_block = self._canonical_blocks[block_info.canonical]
-        if canonical_block.tensor is None:
+        if canonical_block.tensor is None:  # this loads pending blocks
             raise KeyError(
                 "The block function does not support access to zero-blocks. Available "
                 f"non-zero canonical blocks are {self.blocks_nonzero}."
@@ -586,6 +586,7 @@ class NParticleOperator:
         Ensure the operator is fully evaluated and allocated in memory.
         """
         for canonical_block in self._canonical_blocks.values():
+            # NOTE: this loads pending blocks
             if canonical_block.tensor is not None:
                 canonical_block.tensor.evaluate()
         return self

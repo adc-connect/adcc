@@ -25,6 +25,7 @@ import libadcc
 
 from .backends import HartreeFockProvider
 from .MoSpaces import MoSpaces
+from .timings import Timer
 from .typing import Spin
 
 
@@ -51,6 +52,7 @@ class MoCoefficients:
             Check the symmetry of the coefficients during the import. Slower, only
             meant for debugging. Without the check only the canonical blocks are read.
         """
+        self._timer: Timer = Timer()
         self._provider: HartreeFockProvider = provider
         self._mospaces: MoSpaces = mospaces
         self._symmetry_check_on_import: bool = symmetry_check_on_import
@@ -61,6 +63,13 @@ class MoCoefficients:
     @property
     def mospaces(self) -> MoSpaces:
         return self._mospaces
+
+    @property
+    def timer(self) -> Timer:
+        """
+        Timings for the import of the MO coefficients from the host program.
+        """
+        return self._timer
 
     def coefficients(self, space: str, spin: Spin | None = None) -> libadcc.Tensor:
         """
@@ -112,51 +121,59 @@ class MoCoefficients:
         """
         return self.coefficients(space=space, spin="b")
 
+    def import_all(self) -> None:
+        """
+        Import the coefficients of all subspaces now.
+        """
+        if self._coefficients is None:
+            self._coefficients = self._import_coefficients()
+
     def _import_coefficients(self) -> dict[tuple[str, Spin | None], libadcc.Tensor]:
         """
         Import the orbital coefficients for all subspaces and spins.
         """
-        # The import has to happen at once to avoid the repeated import of all orbital
-        # coefficients through the provider.
         n_bas = self._provider.n_bas
         conv_tol = self._provider.conv_tol
         n_orbs_alpha = self._provider.n_orbs_alpha
-        orbcoeff_fb = np.empty((self._provider.n_orbs, n_bas))
-        self._provider.fill_orbcoeff_fb(orbcoeff_fb)
+        with self._timer.record("orbital_coefficients"):
+            # The import has to happen at once to avoid the repeated import of all orbital
+            # coefficients through the provider.
+            orbcoeff_fb = np.empty((self._provider.n_orbs, n_bas))
+            self._provider.fill_orbcoeff_fb(orbcoeff_fb)
 
-        coefficients: dict[tuple[str, Spin | None], libadcc.Tensor] = {}
-        for subspace in self._mospaces.subspaces:
-            # read all coefficients in a single array for the given subspace
-            # orbitals of the subspace in host program order: alpha and beta orbitals
-            # are 2 separate ranges.
-            hf_indices = np.asarray(self._mospaces.map_index_hf_provider[subspace])
-            is_alpha = hf_indices < n_orbs_alpha
-            full = np.zeros((hf_indices.size, 2 * n_bas), dtype=np.float64)
-            full[is_alpha, :n_bas] = orbcoeff_fb[hf_indices[is_alpha]]
-            full[np.invert(is_alpha), n_bas:] = orbcoeff_fb[hf_indices[np.invert(is_alpha)]]
+            coefficients: dict[tuple[str, Spin | None], libadcc.Tensor] = {}
+            for subspace in self._mospaces.subspaces:
+                # read all coefficients in a single array for the given subspace
+                # orbitals of the subspace in host program order: alpha and beta orbitals
+                # are 2 separate ranges.
+                hf_indices = np.asarray(self._mospaces.map_index_hf_provider[subspace])
+                is_alpha = hf_indices < n_orbs_alpha
+                full = np.zeros((hf_indices.size, 2 * n_bas), dtype=np.float64)
+                full[is_alpha, :n_bas] = orbcoeff_fb[hf_indices[is_alpha]]
+                full[np.invert(is_alpha), n_bas:] = orbcoeff_fb[hf_indices[np.invert(is_alpha)]]
 
-            # NOTE: in comparison to the previous C++ route this import requires more memory,
-            # since the 2 views on 'full' are copied to contiguous memory on the C++ boundary.
-            # So in comparison to the pure C++ import, which would take orbcoeff_fb as input
-            # (not copied), we have a temporary memory overhead of
-            # n_orbs(subspace) * n_bas * 8 bytes,
-            # where we have to count both spins for the subspace.
-            # For v1=5958 (= 2 * 2979) and n_bas=3000 the memory overhead amounts to 143MB.
-            # The timings are better than with the original C++ import (measured ~2-3x faster
-            # with the symmetry check disabled)
-            variants: tuple[tuple[Spin | None, str, np.ndarray], ...] = (
-                (None, "ab", full),
-                ("a", "a", full[:, :n_bas]),
-                ("b", "b", full[:, n_bas:]),
-            )
-            for spin, blocks, array in variants:
-                sym = libadcc.make_symmetry_orbital_coefficients(
-                    self._mospaces, subspace + "b", n_bas, blocks
+                # NOTE: in comparison to the previous C++ route this import requires more memory,
+                # since the 2 views on 'full' are copied to contiguous memory on the C++ boundary.
+                # So in comparison to the pure C++ import, which would take orbcoeff_fb as input
+                # (not copied), we have a temporary memory overhead of
+                # n_orbs(subspace) * n_bas * 8 bytes,
+                # where we have to count both spins for the subspace.
+                # For v1=5958 (= 2 * 2979) and n_bas=3000 the memory overhead amounts to 143MB.
+                # The timings are better than with the original C++ import (measured ~2-3x faster
+                # with the symmetry check disabled)
+                variants: tuple[tuple[Spin | None, str, np.ndarray], ...] = (
+                    (None, "ab", full),
+                    ("a", "a", full[:, :n_bas]),
+                    ("b", "b", full[:, n_bas:]),
                 )
-                tensor = libadcc.Tensor(sym)
-                tensor.set_from_ndarray(
-                    array, conv_tol, symmetry_check=self._symmetry_check_on_import
-                )
-                tensor.set_immutable()
-                coefficients[(subspace + "b", spin)] = tensor
+                for spin, blocks, array in variants:
+                    sym = libadcc.make_symmetry_orbital_coefficients(
+                        self._mospaces, subspace + "b", n_bas, blocks
+                    )
+                    tensor = libadcc.Tensor(sym)
+                    tensor.set_from_ndarray(
+                        array, conv_tol, symmetry_check=self._symmetry_check_on_import
+                    )
+                    tensor.set_immutable()
+                    coefficients[(subspace + "b", spin)] = tensor
         return coefficients

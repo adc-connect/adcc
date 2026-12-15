@@ -124,6 +124,12 @@ class TestNParticleOperator:
         assert calls == 2
         assert not op.is_zero_block("o1v1")
 
+        # evaluate loads pending blocks
+        op = NParticleOperator(ref, n_particle_op=1, symmetry=OperatorSymmetry.HERMITIAN)
+        op.set_loader("o1v1", loader)
+        op.evaluate()
+        assert calls == 3
+
     def test_loader_raises(self):
         # a failing loader is kept and tried again on the next access
         ref = testdata_cache.refstate("h2o_sto3g", "gen")
