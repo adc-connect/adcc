@@ -30,7 +30,7 @@ from .backends import OperatorIntegralProvider
 from .block import split_spaces
 from .functions import einsum
 from .misc import cached_member_function, cached_property
-from .MoCoefficients import MoCoefficients
+from .MolecularOrbitals import MolecularOrbitals
 from .MoSpaces import MoSpaces
 from .NParticleOperator import OperatorSymmetry
 from .OneParticleDensity import OneParticleDensity
@@ -307,11 +307,11 @@ class OperatorIntegrals:
     def __init__(
         self,
         provider: OperatorIntegralProvider,
-        mo_coefficients: MoCoefficients,
+        mo_coefficients: MolecularOrbitals,
         conv_tol: float,
     ):
         self._provider_ao: OperatorIntegralProvider = provider
-        self._mo_coefficients: MoCoefficients = mo_coefficients
+        self._mo_coefficients: MolecularOrbitals = mo_coefficients
         self._mospaces: MoSpaces = mo_coefficients.mospaces
         self._conv_tol: float = conv_tol
         self._import_timer: Timer = Timer()
