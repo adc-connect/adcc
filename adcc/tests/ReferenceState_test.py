@@ -19,12 +19,15 @@
 ## along with adcc. If not, see <http://www.gnu.org/licenses/>.
 ##
 ## ---------------------------------------------------------------------
+import numpy as np
 import pytest
 
 from adcc import ReferenceState
 from adcc.backends import run_hf
+from adcc.backends.DataHfProvider import DataHfProvider
 
 from . import testcases
+from .testdata_cache import testdata_cache
 
 systems = ["cn_sto3g", "cn_ccpvdz"]
 
@@ -51,3 +54,34 @@ def test_ssq_reference_state(system):
                 _ = hf.ssq
         else:
             assert hf.ssq == pytest.approx(ref_ssq)
+
+
+class TestFockIsDiagonal:
+    @staticmethod
+    def make_refstate(shift: float = 0.0, **kwargs) -> ReferenceState:
+        # shift the energy of the lowest alpha orbital (in o1), so the orbital
+        # energies and the diagonal of the Fock matrix become inconsistent
+        testcase = testcases.get_by_filename("h2o_sto3g").pop()
+        data = dict(testdata_cache._load_hfdata(testcase))
+        orben_f = np.array(data["orben_f"])
+        orben_f[0] += shift
+        data["orben_f"] = orben_f
+        return ReferenceState(DataHfProvider(data), import_all_below_n_orbs=None, **kwargs)
+
+    def test_consistent(self) -> None:
+        hf = self.make_refstate()
+        assert hf.fock_is_diagonal
+        hf.import_all()
+
+    def test_inconsistent(self) -> None:
+        hf = self.make_refstate(shift=1e-10)
+        with pytest.raises(ValueError, match="o1o1"):
+            _ = hf.fock["o1o1"]
+        # only the diagonal of the diagonal blocks is compared
+        _ = hf.fock["o1v1"]
+        _ = hf.fock["v1v1"]
+
+    def test_disabled(self) -> None:
+        hf = self.make_refstate(shift=1e-10, fock_is_diagonal=False)
+        assert not hf.fock_is_diagonal
+        hf.import_all()

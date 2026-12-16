@@ -25,6 +25,7 @@ import libadcc
 
 from . import block as b
 from .backends import HartreeFockProvider, import_scf_results
+from .block import split_spaces
 from .MoBasis import MoBasis
 from .MoSpaces import MoSpaces, SpaceSelectionArg
 from .NParticleOperator import OperatorSymmetry
@@ -62,6 +63,7 @@ class ReferenceState:
         core_orbitals: SpaceSelectionArg = None,
         frozen_core: SpaceSelectionArg = None,
         frozen_virtual: SpaceSelectionArg = None,
+        fock_is_diagonal: bool = True,
         symmetry_check_on_import: bool = False,
         import_all_below_n_orbs: int | None = 10,
     ) -> None:
@@ -106,6 +108,12 @@ class ReferenceState:
         frozen_virtual : int or collection of int or pair of collections of int, optional
             The orbitals to be put into the frozen virtual space. For ways to
             define the frozen virtual orbitals see the description above.
+
+        fock_is_diagonal : bool, optional
+            Whether the Fock matrix is diagonal in the MO basis with the orbital energies
+            on the diagonal (canonical orbitals). If set, the diagonal of each diagonal
+            Fock block (e.g. ``oo``) is checked against the orbtital energies when it is
+            imported. Defaults to ``True``.
 
         symmetry_check_on_import : bool, optional
             Check the symmetry of the imported data. Slows down the import and meant
@@ -166,6 +174,7 @@ class ReferenceState:
         self._mobasis = MoBasis(
             provider=self._provider,
             mospaces=self._mospaces,
+            fock_is_diagonal=fock_is_diagonal,
             symmetry_check_on_import=symmetry_check_on_import,
         )
 
@@ -177,7 +186,7 @@ class ReferenceState:
                 loader=partial(
                     _import_fock_block,
                     provider=self._provider,
-                    mospaces=self._mospaces,
+                    mobasis=self._mobasis,
                     timer=self._timer,
                     symmetry_check_on_import=symmetry_check_on_import,
                     block=block,
@@ -204,6 +213,13 @@ class ReferenceState:
     def mospaces(self) -> MoSpaces:
         """The partitioning of the molecular orbitals into the orbital subspaces."""
         return self._mospaces
+
+    @property
+    def fock_is_diagonal(self) -> bool:
+        """
+        Whether the fock matrix is diagonal with the orbital energies on the diagonal.
+        """
+        return self._mobasis.fock_is_diagonal
 
     @property
     def timer(self) -> Timer:
@@ -329,19 +345,38 @@ class ReferenceState:
 # Use functions to avoid a dependence of the loader on the reference state!
 def _import_fock_block(
     provider: HartreeFockProvider,
-    mospaces: MoSpaces,
+    mobasis: MoBasis,
     timer: Timer,
     symmetry_check_on_import: bool,
     block: str,
 ) -> libadcc.Tensor:
     with timer.record(f"import/fock/{block}"):
-        return libadcc.import_fock(
+        fock = libadcc.import_fock(
             filler=provider.fill_fock_ff,
-            mospaces=mospaces,
+            mospaces=mobasis.mospaces,
             space=block,
             symmetry_tolerance=provider.conv_tol,
             symmetry_check_on_import=symmetry_check_on_import,
         )
+    space1, space2 = split_spaces(block)
+    if mobasis.fock_is_diagonal and space1 == space2:
+        # verify that the imported Fock matrix is diagonal with the orbital energies
+        # on the diagonal
+        diff = fock.diagonal() - mobasis.energies(space1)
+        # we have to use the generator, since select_n_absmax may return an empty list
+        # if all values of the diff are zero
+        deviation: float = max(
+            (abs(value) for _, value in diff.select_n_absmax(1)),
+            default=0.0,
+        )
+        tolerance = 1e-11
+        if deviation > tolerance:
+            raise ValueError(
+                f"The diagonal of the Fock matrix block {block} deviates by {deviation:.2e}"
+                f"(tolerance {tolerance:.2e}) from the orbital energies. "
+                "Pass fock_is_diagonal=False if the Fock matrix is not diagonal."
+            )
+    return fock
 
 
 def _import_eri_block(

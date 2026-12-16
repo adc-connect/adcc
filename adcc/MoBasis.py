@@ -39,6 +39,7 @@ class MoBasis:
         self,
         provider: HartreeFockProvider,
         mospaces: MoSpaces,
+        fock_is_diagonal: bool = True,
         symmetry_check_on_import: bool = False,
     ) -> None:
         """
@@ -48,6 +49,11 @@ class MoBasis:
             Provider of the orbital coefficients.
         mospaces : MoSpaces
             Orbital subspaces into which the coefficients are split.
+        fock_is_diagonal : bool, optional
+            Whether the Fock matrix is diagonal in the MO basis with the orbital energies
+            on the diagonal (canonical orbitals). If set, the diagonal of each diagonal
+            Fock block (e.g. ``oo``) is checked against the orbtital energies when it is
+            imported. Defaults to ``True``.
         symmetry_check_on_import : bool, optional
             Check the symmetry of the coefficients during the import. Slower, only
             meant for debugging. Without the check only the canonical blocks are read.
@@ -56,6 +62,7 @@ class MoBasis:
         self._provider: HartreeFockProvider = provider
         self._mospaces: MoSpaces = mospaces
         self._symmetry_check_on_import: bool = symmetry_check_on_import
+        self._fock_is_diagonal: bool = fock_is_diagonal
         # since we import all blocks at once, this could and should become
         # a frozen_dict in the future (but that is 3.15 or a dependency...)
         self._coefficients: dict[tuple[str, Spin | None], libadcc.Tensor] | None = None
@@ -64,6 +71,10 @@ class MoBasis:
     @property
     def mospaces(self) -> MoSpaces:
         return self._mospaces
+
+    @property
+    def fock_is_diagonal(self) -> bool:
+        return self._fock_is_diagonal
 
     @property
     def timer(self) -> Timer:
