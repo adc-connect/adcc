@@ -20,19 +20,30 @@
 ##
 ## ---------------------------------------------------------------------
 from functools import partial
+from typing import TYPE_CHECKING
+
+import numpy as np
 
 import libadcc
 
 from . import block as b
 from .backends import HartreeFockProvider, import_scf_results
 from .block import split_spaces
+from .misc import cached_property
 from .MoBasis import MoBasis
 from .MoSpaces import MoSpaces, SpaceSelectionArg
-from .NParticleOperator import OperatorSymmetry
+from .NParticleOperator import OperatorSymmetry, product_trace
+from .OneParticleDensity import OneParticleDensity
 from .OneParticleOperator import OneParticleOperator
+from .OperatorIntegrals import OperatorIntegrals
+from .Tensor import Tensor
 from .timings import Timer
+from .TwoParticleDensity import TwoParticleDensity
 from .TwoParticleOperator import TwoParticleOperator
-from .typing import Spin
+from .typing import Array1D, Environment, GaugeOrigin, Spin
+
+if TYPE_CHECKING:
+    from .ElectronicStates import EnergyCorrection
 
 __all__ = ["ReferenceState"]
 
@@ -177,6 +188,9 @@ class ReferenceState:
             fock_is_diagonal=fock_is_diagonal,
             symmetry_check_on_import=symmetry_check_on_import,
         )
+        self._operators = OperatorIntegrals(
+            self._provider.operator_integral_provider, self._mobasis, self._provider.conv_tol
+        )
 
         # setup fock and ERI to lazily load canonical blocks from the provider
         self._fock = OneParticleOperator(spaces=self._mospaces, symmetry=OperatorSymmetry.HERMITIAN)
@@ -239,6 +253,99 @@ class ReferenceState:
     def n_beta(self) -> int:
         """The number of beta electrons."""
         return sum(self._mospaces.n_orbs_beta(ss) for ss in self._mospaces.subspaces_occupied)
+
+    @property
+    def restricted(self) -> bool:
+        """Whether the reference is restricted or not."""
+        return self._mospaces.restricted
+
+    @property
+    def spin_multiplicity(self) -> int:
+        """
+        The spin multiplicity of the reference state. 0 indicates that the spin cannot be
+        determined or is not integer (e.g. UHF).
+        """
+        return 0 if not self.restricted else self._provider.spin_multiplicity
+
+    @property
+    def has_core_occupied_space(self) -> bool:
+        """Is a core occupied space setup, such that a core-valence separation can be applied."""
+        return self._mospaces.has_core_occupied_space
+
+    @property
+    def irreducible_representation(self) -> str:
+        """The irreducible representation of the reference state. Only C1 is currently
+        supported; raises ``NotImplementedError`` otherwise."""
+        if self._mospaces.point_group == "C1":
+            return "A"
+        # For non-closed-shell we would need to see whatever orbitals are occupied
+        # and determine from this the resulting overall irrep.
+        raise NotImplementedError("Only C1 is implemented.")
+
+    @property
+    def backend(self) -> str:
+        """The identifier of the backend used for the SCF calculation."""
+        return self._provider.backend
+
+    @property
+    def conv_tol(self) -> float:
+        """The SCF convergence tolerance."""
+        return self._provider.conv_tol
+
+    @property
+    def energy_scf(self) -> float:
+        """The final total SCF energy."""
+        return self._provider.energy_scf
+
+    @property
+    def nuclear_repulsion_energy(self) -> float:
+        """The nuclear repulsion energy. Raises ``NotImplementedError`` if not provided
+        by the backend."""
+        return self._provider.nuclear_repulsion_energy
+
+    @property
+    def n_orbs(self) -> int:
+        """The number of molecular orbitals."""
+        return self._mospaces.n_orbs("f")
+
+    @property
+    def n_orbs_alpha(self) -> int:
+        """The number of alpha orbitals."""
+        return self._mospaces.n_orbs_alpha("f")
+
+    @property
+    def n_orbs_beta(self) -> int:
+        """The number of beta orbitals."""
+        return self._mospaces.n_orbs_beta("f")
+
+    @property
+    def nuclear_total_charge(self) -> float:
+        """The total nuclear charge."""
+        return float(self._provider.nuclear_multipole(0)[0])
+
+    @property
+    def nuclear_dipole(self) -> Array1D:
+        """The nuclear dipole moment."""
+        return np.asarray(self._provider.nuclear_multipole(1))
+
+    def nuclear_quadrupole(self, gauge_origin: GaugeOrigin = "origin") -> Array1D:
+        """The nuclear quadrupole moment, with respect to ``gauge_origin``."""
+        return np.asarray(self._provider.nuclear_multipole(2, gauge_origin))
+
+    @property
+    def environment(self) -> Environment | None:
+        """The environment model attached to the reference state, if any."""
+        return self._provider.environment
+
+    @property
+    def excitation_energy_corrections(self) -> "dict[str, EnergyCorrection]":
+        """Excitation energy corrections supplied by the environment model, if any."""
+        return self._provider.excitation_energy_corrections
+
+    def flush_hf_cache(self) -> None:
+        """Tell the host-program provider to discard transient caches built up during
+        import, to free memory."""
+        self._provider.flush_cache()
 
     @property
     def fock(self) -> OneParticleOperator:
@@ -331,6 +438,106 @@ class ReferenceState:
         e.g., `"o1"`. The orbital energies are imported from the host program on first access.
         """
         return self._mobasis.energies(space=space)
+
+    @property
+    def operators(self) -> OperatorIntegrals:
+        """
+        Further operator integrals in the molecular orbital basis, e.g., the electric
+        dipole.
+        """
+        return self._operators
+
+    @property
+    def is_aufbau_occupation(self) -> bool:
+        """
+        Whether the molecular orbital occupation in this reference is according to the
+        Aufbau principle (lowest-energy orbitals are occupied).
+        """
+        e_homo = max(
+            max(self.orbital_energies(space).to_ndarray())
+            for space in self.mospaces.subspaces_occupied
+        )
+        e_lumo = min(
+            min(self.orbital_energies(space).to_ndarray())
+            for space in self.mospaces.subspaces_virtual
+        )
+        return e_homo < e_lumo
+
+    def to_qcvars(self, properties: bool = False, recurse: bool = False) -> dict:
+        """
+        Return a dictionary with property keys compatible to a Psi4 wavefunction
+        or a QCEngine AtomicResults object. ``recurse`` is unused here; kept for
+        signature compatibility with ``GroundState``/``LazyMp``.
+        """
+        qcvars = {
+            "HF TOTAL ENERGY": self.energy_scf,
+        }
+        if properties:
+            qcvars["HF DIPOLE"] = self.dipole_moment
+        return qcvars
+
+    @property
+    def density(self) -> OneParticleDensity:
+        """The Hartree-Fock density in the MO basis."""
+        density = OneParticleDensity(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        for block in density.canonical_blocks:
+            sym = libadcc.make_symmetry_operator(
+                self.mospaces, block, density.symmetry.to_str(), "1"
+            )
+            density[block] = Tensor(sym)
+        for ss in self.mospaces.subspaces_occupied:
+            density[ss + ss].set_mask("ii", 1)
+        density.reference_state = self
+        return density
+
+    @property
+    def density_2p(self) -> TwoParticleDensity:
+        """The two-particle Hartree-Fock density in the MO basis."""
+        # NOTE: running over canonical blocks here, to avoid incorporating
+        # implicitly knowledge about the definition of a canonical block in
+        # the implementation
+        density = TwoParticleDensity(self.mospaces, symmetry=OperatorSymmetry.HERMITIAN)
+        # gamma_ijkl = delta_ik delta_jl - delta_il delta_jk
+        for block in density.canonical_blocks:
+            splitted = split_spaces(block)
+            # skip any blocks containing virtual subspaces
+            if any(sp in self.mospaces.subspaces_virtual for sp in splitted):
+                continue
+            i, j, k, l = splitted  # noqa: E741
+            if i == k and j == l:
+                density[block].set_mask("ijij", 1)
+            if i == l and j == k:
+                density[block].set_mask("ijji", -1)
+            # only set elements to zero if one of the checks were true and
+            # __getitem__ initialized a tensor. There should be no need
+            # to initialize all canonical blocks here.
+            if i == j and k == l and block in density.blocks_nonzero:
+                density[block].set_mask("iijj", 0)
+        density.reference_state = self
+        return density
+
+    @cached_property
+    def dipole_moment(self) -> Array1D:
+        """
+        The HF dipole moment of the reference state (that is the sum of the electronic
+        and the nuclear contribution).
+        """
+        dipole_integrals = self.operators.electric_dipole
+        return self.nuclear_dipole + np.array(
+            [product_trace(comp, self.density) for comp in dipole_integrals]
+        )
+
+    @cached_property
+    def ssq(self) -> float:
+        """<S^2> of the HF reference state. Only defined for unrestricted references;
+        raises ``NotImplementedError`` for restricted ones."""
+        if self.restricted:
+            raise NotImplementedError("<S^2> is not implemented for restricted HF references.")
+        ssq_1p_op = self.operators.ssq_1p
+        ssq_2p_op = self.operators.ssq_2p
+        ssq_1p = product_trace(ssq_1p_op, self.density)
+        ssq_2p = product_trace(ssq_2p_op, self.density_2p)
+        return ssq_1p + ssq_2p
 
     def import_all(self) -> None:
         """
